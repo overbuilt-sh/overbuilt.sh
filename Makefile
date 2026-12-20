@@ -6,8 +6,10 @@ NAME ?=
 DB_PORT := 5440
 TEST_DATABASE_URL ?= postgres://postgres:postgres@localhost:$(DB_PORT)/postgres
 SERVICE_UPPER = $(shell printf '%s' '$(SERVICE)' | tr '[:lower:]' '[:upper:]')
-# The service's local settings: its own database and role, created by `make db`.
-SERVICE_ENV = APP_ENV=local $(SERVICE_UPPER)_DATABASE_URL=postgres://$(SERVICE):$(SERVICE)@localhost:$(DB_PORT)/$(SERVICE)
+# The service's local settings: its own database and role, created by `make db`,
+# plus local secrets from the gitignored .env (e.g. IDENTITY_RESEND_API_KEY). Only
+# `dev` and `run` load .env, so tests never use real secrets or send real email.
+SERVICE_ENV = if [ -f .env ]; then set -a; . ./.env; set +a; fi; APP_ENV=local $(SERVICE_UPPER)_DATABASE_URL=postgres://$(SERVICE):$(SERVICE)@localhost:$(DB_PORT)/$(SERVICE)
 # `make test SERVICE=x` tests one service; plain `make test` tests everything.
 CARGO_SCOPE = $(if $(SERVICE),-p $(SERVICE),--workspace)
 

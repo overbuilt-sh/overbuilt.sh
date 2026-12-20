@@ -49,4 +49,4 @@ make dev SERVICE=identity   # Postgres, contracts, migrations, then the server o
 make test SERVICE=identity
 ```
 
-Locally, emails are printed to the log, so sign-in codes and links are in the server output.
+Without a Resend key, emails are printed to the log, so sign-in codes and links are in the server output. To send real email locally, put `IDENTITY_RESEND_API_KEY=re_...` in the repository's gitignored `.env`. Only `make dev` and `make run` load it, so tests never send email.
