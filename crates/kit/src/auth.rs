@@ -125,7 +125,7 @@ pub struct Authenticator {
 
 impl Authenticator {
     /// How long an answer is reused.
-    pub const TTL: Duration = Duration::from_secs(30);
+    pub const TTL: Duration = Duration::from_secs(5);
     /// Unknown tokens are rechecked sooner, so a just-created one works at once.
     const NEGATIVE_TTL: Duration = Duration::from_secs(2);
     const MAX_CACHED: usize = 10_000;

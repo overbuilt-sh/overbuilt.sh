@@ -38,8 +38,9 @@ One account for every Overbuilt app, in its own `identity` service.
   store passwords or sessions themselves.
 - **Sessions:** opaque tokens in an HttpOnly `ob_session` cookie on
   `.overbuilt.sh`, 30 days sliding. Frontends proxy their APIs same-origin.
-  Services check credentials with `POST /identity/v1/introspect` (cached briefly)
-  rather than self-contained JWTs, so revoking takes effect at once.
+  Services check credentials with `POST /identity/v1/introspect` (cached for 5
+  seconds) rather than self-contained JWTs, so revoking a session, token or
+  connected app takes effect within seconds.
 - **Emailed codes:** signing in with an emailed code creates the account if the
   address has none, so there's no separate passwordless sign-up.
 
