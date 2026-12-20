@@ -63,6 +63,29 @@ One account for every Overbuilt app, in its own `identity` service.
 - **One binary and image per service**, sharing `crates/kit`. One Postgres, with a
   database and role per service.
 
+## Tasks
+
+- **A normal multi-user task app**, with an MCP server; not built around agents.
+  Anyone can sign up.
+- **Fixed statuses:** `todo`, `in_progress`, `waiting`, `done`, `cancelled`. No
+  custom workflows.
+- **Reminders** arrive both in the app and by email.
+- **Invitations** can go to any email address; whoever signs in with it can accept.
+- **Inbox:** each person has a private inbox project, where tasks go by default.
+- **Subtasks** are one level deep.
+- **MCP clients** connect with OAuth. Their tokens are API tokens with the same
+  Cloudflare-style policies, chosen on a consent page.
+
+## Testing services together
+
+A service's API tests may run another service in-process (tasks' tests run
+identity) through a dev-dependency. Each gets its own test database. Production
+code still never depends on another service; they talk over HTTP.
+
+Each test app and its pool run on a runtime of their own. That lets teardown close
+connections cleanly instead of leaving a handshake half-done, which would make
+`DROP DATABASE` wait out Postgres's one-minute authentication timeout.
+
 ## Hosting (later)
 
 See `overbuilt-sh/infrastructure` PR #11: one EC2 `t4g.large` running Coolify,

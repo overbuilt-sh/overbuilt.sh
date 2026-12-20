@@ -1,4 +1,19 @@
 //! The service's bounded contexts. Each one owns its model, use cases, tables and
 //! routes, and reaches another only through that context's `application`.
+//! Dependencies point one way, from the top of this list down:
+//!
+//! - `mcp`: the Model Context Protocol server, an interface over the others.
+//! - `home`: what needs attention, notifications, and sending reminders.
+//! - `comments`: discussion on tasks, and the activity log's API.
+//! - `tasks`: tasks, subtasks, tags, links, reminders and snoozing.
+//! - `projects`: projects, members and invitations; everyone's inbox.
+//! - `feed`: the activity log and notifications.
+//! - `people`: names and addresses of the people tasks has seen.
 
-pub mod example;
+pub mod comments;
+pub mod feed;
+pub mod home;
+pub mod mcp;
+pub mod people;
+pub mod projects;
+pub mod tasks;

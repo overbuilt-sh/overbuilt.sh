@@ -8,15 +8,21 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+chrono.workspace = true
 contracts.workspace = true
+futures-util.workspace = true
 kit.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
+identity = { path = "../identity" }
+kit.workspace = true
 kit-test.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true

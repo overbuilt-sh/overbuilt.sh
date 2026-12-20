@@ -4,25 +4,483 @@ import "@onkt/typespec";
 using TypeSpec.Http;
 
 /**
- * tasks's API, served under /tasks/v1. Give each bounded context its own
- * interface, so each gets its own generated trait and router.
+ * Tasks, served under /tasks/v1: projects (each person has a private inbox),
+ * tasks with subtasks, tags, links, reminders and snoozing, shared projects by
+ * invitation, comments, an activity log, notifications, and a home view of what
+ * needs attention.
+ *
+ * Requests are authenticated by identity: the `ob_session` cookie, or an API
+ * token as `Authorization: Bearer`. Tokens need the `tasks.*` permission for
+ * what they do, on `tasks.project:<id>` or on every project.
  */
 namespace tasks.v1;
 
-/** A greeting. The example context's only model: replace it with real ones. */
-model Greeting {
+@error
+model Unauthorized {
+  @statusCode _: 401;
   message: string;
 }
 
-model GreetRequest {
-  @query
-  @Onkt.required
-  @minLength(1)
-  @maxLength(50)
-  name: string;
+/** The credential may not do this: an API token without the permission. */
+@error
+model Forbidden {
+  @statusCode _: 403;
+  message: string;
 }
 
-/** The example context. Delete it once the service has a real one. */
-interface ExampleService {
-  @get @route("/example/greeting") greet(...GreetRequest): Greeting;
+/** No such thing, or not one the caller can see. */
+@error
+model NotFound {
+  @statusCode _: 404;
+  message: string;
+}
+
+model Accepted {
+  accepted: boolean;
+}
+
+/** Someone, as tasks knows them. */
+model Person {
+  id: string;
+  display_name: string;
+  email: string;
+}
+
+// Projects
+
+model Project {
+  id: string;
+  name: string;
+  description: string;
+
+  /** A palette name: gray, red, orange, amber, green, teal, blue, indigo, violet, pink. */
+  color: string;
+
+  /** The caller's private inbox: tasks with no other project. It can't be shared, renamed or deleted. */
+  is_inbox: boolean;
+
+  /** The caller's role: "owner" or "member". */
+  role: string;
+
+  member_count: int32;
+  open_task_count: int32;
+  archived: boolean;
+  created_at: utcDateTime;
+}
+
+model ProjectList {
+  projects: Project[];
+}
+
+model Member {
+  person: Person;
+
+  /** "owner" or "member". */
+  role: string;
+
+  joined_at: utcDateTime;
+}
+
+model Invitation {
+  id: string;
+  project_id: string;
+  project_name: string;
+  email: string;
+  invited_by: Person;
+  created_at: utcDateTime;
+}
+
+model InvitationList {
+  invitations: Invitation[];
+}
+
+model ProjectDetail {
+  project: Project;
+  members: Member[];
+
+  /** Invitations not yet answered. Only the owner sees them. */
+  invitations: Invitation[];
+}
+
+model ListProjectsRequest {
+  @query include_archived?: boolean;
+}
+
+model CreateProject {
+  @minLength(1) @maxLength(80) name: string;
+  @maxLength(2000) description?: string;
+  color?: string;
+}
+
+model ProjectId {
+  @path id: string;
+}
+
+model UpdateProject {
+  @path id: string;
+  @minLength(1) @maxLength(80) name?: string;
+  @maxLength(2000) description?: string;
+  color?: string;
+  archived?: boolean;
+}
+
+model Invite {
+  @path id: string;
+  @format("email") @maxLength(254) email: string;
+}
+
+model InvitationRef {
+  @path id: string;
+  @path invitation_id: string;
+}
+
+model MemberRef {
+  @path id: string;
+  @path user_id: string;
+}
+
+alias Failures = Unauthorized | Forbidden | NotFound;
+
+/** Projects, their members, and invitations to share them. */
+interface Projects {
+  @get @route("/projects") listProjects(...ListProjectsRequest):
+    | ProjectList
+    | Failures;
+  @post @route("/projects") createProject(...CreateProject): Project | Failures;
+  @get @route("/projects/{id}") getProject(...ProjectId):
+    | ProjectDetail
+    | Failures;
+  @patch @route("/projects/{id}") updateProject(...UpdateProject):
+    | Project
+    | Failures;
+
+  /** Deletes the project and its tasks. Only the owner can. */
+  @delete @route("/projects/{id}") deleteProject(...ProjectId):
+    | Accepted
+    | Failures;
+
+  /** Invites someone by email. They see it once signed in with that address, and are emailed. */
+  @post @route("/projects/{id}/invitations") invite(...Invite):
+    | Invitation
+    | Failures;
+
+  @delete
+  @route("/projects/{id}/invitations/{invitation_id}")
+  cancelInvitation(...InvitationRef): Accepted | Failures;
+
+  /** Removes a member (the owner), or leaves (anyone, for themselves). */
+  @delete
+  @route("/projects/{id}/members/{user_id}")
+  removeMember(...MemberRef): Accepted | Failures;
+
+  /** Invitations to the caller's verified email address. */
+  @get @route("/invitations") listInvitations(): InvitationList | Failures;
+
+  @post @route("/invitations/{id}/accept") acceptInvitation(...ProjectId):
+    | Project
+    | Failures;
+  @post @route("/invitations/{id}/decline") declineInvitation(...ProjectId):
+    | Accepted
+    | Failures;
+}
+
+// Tasks
+
+model Link {
+  @maxLength(2000) url: string;
+  @maxLength(200) title?: string;
+}
+
+model Task {
+  id: string;
+  project_id: string;
+  parent_id?: string | null;
+  title: string;
+
+  /** Markdown. */
+  notes: string;
+
+  /** "todo", "in_progress", "waiting", "done" or "cancelled". */
+  status: string;
+
+  /** "none", "low", "medium", "high" or "urgent". */
+  priority: string;
+
+  /** A calendar date, YYYY-MM-DD. */
+  due_date?: string | null;
+
+  tags: string[];
+  links: Link[];
+  assignee?: Person | null;
+  created_by: Person;
+  reminder_at?: utcDateTime | null;
+  snoozed_until?: utcDateTime | null;
+  completed_at?: utcDateTime | null;
+  subtask_count: int32;
+  subtasks_done: int32;
+  comment_count: int32;
+
+  /** Order within the project: lower first. */
+  position: float64;
+
+  created_at: utcDateTime;
+  updated_at: utcDateTime;
+}
+
+model TaskList {
+  tasks: Task[];
+}
+
+model TaskDetail {
+  task: Task;
+  subtasks: Task[];
+  project: Project;
+}
+
+model ListTasksRequest {
+  /** Only this project's tasks. Without it, tasks from every project the caller can see. */
+  @query project_id?: string;
+
+  /** Subtasks of this task. Without it, only top-level tasks. */
+  @query parent_id?: string;
+
+  /** Comma-separated statuses. Defaults to the open ones: todo, in_progress, waiting. */
+  @query status?: string;
+
+  @query tag?: string;
+
+  /** "me" for tasks assigned to the caller, or a user id. */
+  @query assignee?: string;
+
+  /** Words to find in titles and notes. */
+  @query @maxLength(200) q?: string;
+
+  /** Due on or before this date (YYYY-MM-DD). */
+  @query due_before?: string;
+
+  @query
+  @minValue(1)
+  @maxValue(500)
+  limit?: int32;
+}
+
+model CreateTask {
+  /** Defaults to the caller's inbox. */
+  project_id?: string;
+
+  /** Makes this a subtask, in the parent's project. */
+  parent_id?: string;
+
+  @minLength(1) @maxLength(500) title: string;
+  @maxLength(20000) notes?: string;
+  status?: string;
+  priority?: string;
+  due_date?: string;
+
+  /** May be empty. */
+  @maxItems(20) tags: string[];
+
+  /** May be empty. */
+  @maxItems(20) links: Link[];
+
+  assignee_id?: string;
+  reminder_at?: utcDateTime;
+}
+
+model TaskId {
+  @path id: string;
+}
+
+/** Fields left out are unchanged; null clears one. */
+model UpdateTask {
+  @path id: string;
+  @minLength(1) @maxLength(500) title?: string;
+  @maxLength(20000) notes?: string;
+  status?: string;
+  priority?: string;
+  due_date?: string | null;
+  assignee_id?: string | null;
+  reminder_at?: utcDateTime | null;
+  snoozed_until?: utcDateTime | null;
+
+  /** Moves the task, and its subtasks, to another project. */
+  project_id?: string;
+
+  position?: float64;
+}
+
+model SetTags {
+  @path id: string;
+
+  /** Replaces the task's tags. Tags are lower-cased: letters, digits, "-" and "_". */
+  @maxItems(20) tags: string[];
+}
+
+model SetLinks {
+  @path id: string;
+
+  /** Replaces the task's links. */
+  @maxItems(20) links: Link[];
+}
+
+model Tag {
+  name: string;
+  open_count: int32;
+}
+
+model TagList {
+  tags: Tag[];
+}
+
+/** Tasks, subtasks and tags. */
+interface Tasks {
+  @get @route("/tasks") listTasks(...ListTasksRequest): TaskList | Failures;
+  @post @route("/tasks") createTask(...CreateTask): Task | Failures;
+  @get @route("/tasks/{id}") getTask(...TaskId): TaskDetail | Failures;
+  @patch @route("/tasks/{id}") updateTask(...UpdateTask): Task | Failures;
+
+  @put @route("/tasks/{id}/tags") setTags(...SetTags): Task | Failures;
+  @put @route("/tasks/{id}/links") setLinks(...SetLinks): Task | Failures;
+
+  /** Deletes the task and its subtasks. */
+  @delete @route("/tasks/{id}") deleteTask(...TaskId): Accepted | Failures;
+
+  /** Tags on the tasks the caller can see. */
+  @get @route("/tags") listTags(): TagList | Failures;
+}
+
+// Comments and activity
+
+model Comment {
+  id: string;
+  task_id: string;
+  author: Person;
+
+  /** Markdown. */
+  body: string;
+
+  created_at: utcDateTime;
+  edited_at?: utcDateTime | null;
+}
+
+model CommentList {
+  comments: Comment[];
+}
+
+model AddComment {
+  @path id: string;
+  @minLength(1) @maxLength(10000) body: string;
+}
+
+model EditComment {
+  @path id: string;
+  @minLength(1) @maxLength(10000) body: string;
+}
+
+model CommentId {
+  @path id: string;
+}
+
+model Activity {
+  id: string;
+  project_id: string;
+  task_id?: string | null;
+  actor: Person;
+
+  /** What happened, e.g. "task.created", "task.status", "comment.added", "member.joined". */
+  kind: string;
+
+  /** A sentence for people, e.g. "moved “Ship it” to Done". */
+  summary: string;
+
+  created_at: utcDateTime;
+}
+
+model ActivityList {
+  activity: Activity[];
+}
+
+/** Discussion on tasks, and the log of what changed. */
+interface Comments {
+  @get @route("/tasks/{id}/comments") listComments(...TaskId):
+    | CommentList
+    | Failures;
+  @post @route("/tasks/{id}/comments") addComment(...AddComment):
+    | Comment
+    | Failures;
+
+  /** Only the author can edit or delete a comment. */
+  @patch @route("/comments/{id}") editComment(...EditComment):
+    | Comment
+    | Failures;
+
+  @delete @route("/comments/{id}") deleteComment(...CommentId):
+    | Accepted
+    | Failures;
+  @get @route("/tasks/{id}/activity") taskActivity(...TaskId):
+    | ActivityList
+    | Failures;
+  @get @route("/projects/{id}/activity") projectActivity(...ProjectId):
+    | ActivityList
+    | Failures;
+}
+
+// Home
+
+model AttentionItem {
+  task: Task;
+
+  /** Why it's here, most pressing first: "overdue", "due_today", "reminder", "due_soon", "assigned", "commented", "urgent", "high_priority". */
+  reasons: string[];
+}
+
+model Attention {
+  items: AttentionItem[];
+  invitations: Invitation[];
+  unread_notifications: int32;
+}
+
+model AttentionRequest {
+  /** The caller's local date (YYYY-MM-DD), so "today" is theirs. Defaults to the UTC date. */
+  @query today?: string;
+}
+
+model Notification {
+  id: string;
+
+  /** "reminder", "assigned" or "comment". */
+  kind: string;
+
+  title: string;
+  body: string;
+  task_id?: string | null;
+  project_id?: string | null;
+  actor?: Person | null;
+  read: boolean;
+  created_at: utcDateTime;
+}
+
+model NotificationList {
+  notifications: Notification[];
+  unread: int32;
+}
+
+model MarkRead {
+  /** These notifications, or every one when empty. */
+  ids: string[];
+}
+
+/** What needs the caller's attention, and their notifications. */
+interface Home {
+  /** Open tasks that are the caller's (assigned to them, or unassigned and created by them), not snoozed, that are overdue, due soon, reminded, newly assigned, commented on or urgent: most pressing first. */
+  @get @route("/attention") attention(...AttentionRequest):
+    | Attention
+    | Failures;
+
+  @get @route("/notifications") listNotifications():
+    | NotificationList
+    | Failures;
+  @post @route("/notifications/read") markRead(...MarkRead):
+    | Accepted
+    | Failures;
 }

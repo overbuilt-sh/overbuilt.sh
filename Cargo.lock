@@ -2210,7 +2210,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "chrono",
  "contracts",
+ "futures-util",
+ "identity",
  "kit",
  "kit-test",
  "reqwest",
@@ -2220,6 +2223,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
