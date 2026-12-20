@@ -1,0 +1,87 @@
+SHELL := /bin/sh
+
+SERVICE ?=
+NAME ?=
+
+DB_PORT := 5440
+TEST_DATABASE_URL ?= postgres://postgres:postgres@localhost:$(DB_PORT)/postgres
+SERVICE_UPPER = $(shell printf '%s' '$(SERVICE)' | tr '[:lower:]' '[:upper:]')
+# The service's local settings: its own database and role, created by `make db`.
+SERVICE_ENV = APP_ENV=local $(SERVICE_UPPER)_DATABASE_URL=postgres://$(SERVICE):$(SERVICE)@localhost:$(DB_PORT)/$(SERVICE)
+# `make test SERVICE=x` tests one service; plain `make test` tests everything.
+CARGO_SCOPE = $(if $(SERVICE),-p $(SERVICE),--workspace)
+
+CONTRACT_SOURCES := $(shell find contracts -name '*.tsp' 2>/dev/null) onkt.toml
+
+.DEFAULT_GOAL := help
+.PHONY: help install contracts contracts-check db db-down db-shell dev run migrate test check fmt lint new-service image clean require-service
+
+help: ## Show the targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN { FS = ":.*## " } { printf "  %-16s %s\n", $$1, $$2 }'
+
+node_modules/.modules.yaml: package.json pnpm-lock.yaml
+	pnpm install --frozen-lockfile
+	@touch $@
+
+install: node_modules/.modules.yaml ## Install the TypeSpec and onekit toolchain
+
+gen/.stamp: node_modules/.modules.yaml $(CONTRACT_SOURCES)
+	pnpm exec onkt build
+	@touch $@
+
+contracts: gen/.stamp ## Generate Rust, TypeScript and OpenAPI from contracts/ into gen/ (gitignored)
+
+contracts-check: install ## Validate the TypeSpec without generating
+	pnpm exec onkt check
+
+db: ## Start local Postgres and create a database per service
+	docker compose up -d --wait postgres
+	./scripts/db-ensure.sh
+
+db-down: ## Stop local Postgres (data is kept)
+	docker compose down
+
+db-shell: require-service ## psql into a service's database: make db-shell SERVICE=tasks
+	docker compose exec postgres psql -U postgres $(SERVICE)
+
+require-service:
+	@test -n "$(SERVICE)" || { echo "set SERVICE, e.g. make $(MAKECMDGOALS) SERVICE=tasks"; exit 2; }
+	@test -f services/$(SERVICE)/Cargo.toml || { echo "no service named $(SERVICE) in services/"; exit 2; }
+
+migrate: require-service contracts db ## Apply a service's migrations: make migrate SERVICE=tasks
+	$(SERVICE_ENV) cargo run -q -p $(SERVICE) -- migrate
+
+dev: migrate ## Run a service locally, reloading on change if cargo-watch is installed: make dev SERVICE=tasks
+	@if command -v cargo-watch >/dev/null 2>&1; then \
+		$(SERVICE_ENV) cargo watch -w crates -w services/$(SERVICE) -w gen/rust -x 'run -p $(SERVICE) -- serve'; \
+	else \
+		echo "(install cargo-watch to reload on change: cargo install cargo-watch)"; \
+		$(SERVICE_ENV) cargo run -p $(SERVICE) -- serve; \
+	fi
+
+run: migrate ## Run a service once, without reloading: make run SERVICE=tasks
+	$(SERVICE_ENV) cargo run -p $(SERVICE) -- serve
+
+test: contracts db ## Run tests (all, or one with SERVICE=x)
+	TEST_DATABASE_URL=$(TEST_DATABASE_URL) cargo test $(CARGO_SCOPE)
+
+fmt: install ## Format Rust and TypeSpec
+	cargo fmt --all
+	pnpm exec tsp format "contracts/**/*.tsp"
+
+lint: contracts ## Check formatting and clippy, warnings as errors
+	cargo fmt --all --check
+	pnpm exec tsp format --check "contracts/**/*.tsp"
+	cargo clippy --workspace --all-targets -- -D warnings
+
+check: contracts-check lint test ## Everything CI runs
+
+new-service: ## Scaffold a service from templates/service: make new-service NAME=billing
+	@./scripts/new-service.sh "$(NAME)"
+
+image: require-service ## Build a service's arm64 image: make image SERVICE=tasks
+	docker build --platform linux/arm64 --build-arg SERVICE=$(SERVICE) -t overbuilt/$(SERVICE):dev .
+
+clean: ## Remove build output and generated code
+	cargo clean
+	rm -rf gen .onekit

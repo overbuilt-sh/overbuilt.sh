@@ -1,0 +1,6 @@
+.git
+target
+gen
+.onekit
+**/node_modules
+.env

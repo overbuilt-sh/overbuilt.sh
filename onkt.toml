@@ -1,0 +1,18 @@
+# One onekit project for every service. Each service's API lives in
+# contracts/<service>/v1/ and is served under /<service>/v1 (interfaces have no
+# @route, so the path comes from the directory and can't collide).
+#
+# Everything below is written to gen/, which is gitignored: run `make contracts`.
+module = "overbuilt"
+schema_root = "contracts"
+
+[generate.rust-server]
+out = "gen/rust"
+
+[generate.ts-client]
+out = "gen/ts"
+
+[generate.openapi]
+out = "gen/openapi"
+title = "Overbuilt"
+version = "0.1.0"

@@ -1,0 +1,13 @@
+# Rust
+/target
+
+# Generated from contracts/ by `make contracts`; never committed
+/gen
+.onekit/
+
+# Node
+node_modules/
+
+# Local
+.env
+.DS_Store

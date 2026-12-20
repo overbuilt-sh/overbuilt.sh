@@ -1,0 +1,11 @@
+{
+  "name": "overbuilt",
+  "private": true,
+  "packageManager": "pnpm@12.29.0",
+  "devDependencies": {
+    "@onkt/cli": "0.40.0",
+    "@onkt/typespec": "0.40.0",
+    "@typespec/compiler": "1.19.0",
+    "@typespec/http": "1.19.0"
+  }
+}
