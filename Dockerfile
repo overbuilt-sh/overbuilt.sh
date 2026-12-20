@@ -25,7 +25,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -p "$SERVICE" && \
     mkdir -p /out && cp "target/release/$SERVICE" /out/service
 
-FROM gcr.io/distroless/cc-debian12:nonroot
+FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=build /out/service /usr/local/bin/service
 ENV APP_ENV=production
 HEALTHCHECK --interval=10s --timeout=5s --start-period=5s CMD ["/usr/local/bin/service", "healthcheck"]
