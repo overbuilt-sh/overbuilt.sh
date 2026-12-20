@@ -206,6 +206,12 @@ impl Projects {
 
     pub async fn update(&self, actor: &Actor, id: ProjectId, changes: ProjectChanges) -> Result<ProjectView> {
         let (mut project, role) = self.access(actor, id, Permission::ProjectsEdit).await?;
+        // Members work in a project; its settings are the owner's.
+        if role != Role::Owner {
+            return Err(Error::Forbidden(
+                "only the owner can change a project's name, description, color or archive it".into(),
+            ));
+        }
         let now = Utc::now();
         let mut log = Vec::new();
         if let Some(name) = changes.name.as_deref().filter(|name| name.trim() != project.name) {
@@ -220,9 +226,6 @@ impl Projects {
             project.color = Color::parse(color)?;
         }
         if let Some(archived) = changes.archived.filter(|archived| *archived != project.archived_at.is_some()) {
-            if role != Role::Owner {
-                return Err(Error::Forbidden("only the owner can archive a project".into()));
-            }
             project.set_archived(archived, now)?;
             log.push(if archived {
                 ("project.archived", "archived the project".into())

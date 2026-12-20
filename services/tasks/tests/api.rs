@@ -376,6 +376,11 @@ async fn projects_are_shared_by_invitation() {
     // Members edit; only the owner deletes or removes people.
     bob.patch(&format!("/tasks/{task_id}"), json!({ "status": "in_progress" })).await;
     assert_eq!(bob.status(Method::DELETE, &format!("/projects/{launch}"), None).await, 403);
+    assert_eq!(
+        bob.status(Method::PATCH, &format!("/projects/{launch}"), Some(json!({ "name": "Mine now" })))
+            .await,
+        403
+    );
     let detail = ada.get(&format!("/projects/{launch}")).await;
     assert_eq!(array(&detail, "members").len(), 2);
 
