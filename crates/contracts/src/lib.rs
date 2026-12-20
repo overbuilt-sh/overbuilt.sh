@@ -4,6 +4,8 @@
 //! Nothing generated is committed: `make contracts` writes it to `gen/rust`, and this
 //! crate includes it. Services use these types only in their `interface` layer.
 #![allow(clippy::all, clippy::pedantic)]
+// onekit checks `len < 0` for formats with no minimum length; harmless.
+#![allow(unused_comparisons)]
 
 // Generated code keeps onekit's formatting; `cargo fmt` would otherwise rewrite gen/.
 #[rustfmt::skip]

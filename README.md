@@ -4,6 +4,7 @@ Small, deliberately overbuilt projects, in one repository.
 
 | Service | What | API |
 | --- | --- | --- |
+| [`identity`](services/identity) | Accounts for every app: sign-in, sessions, scoped API tokens | `/identity/v1` |
 | [`tasks`](services/tasks) | A to-do app, with an MCP server so AI agents can use it too | `/tasks/v1` |
 
 ## Layout

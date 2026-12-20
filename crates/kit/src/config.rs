@@ -80,6 +80,17 @@ impl Config {
         })
     }
 
+    /// A service-specific setting, read like the shared ones: `<NAME>_<SETTING>`,
+    /// then `<SETTING>`. Empty values count as unset.
+    pub fn setting(&self, name: &str) -> Option<String> {
+        let prefix = self.service.to_ascii_uppercase();
+        std::env::var(format!("{prefix}_{name}"))
+            .or_else(|_| std::env::var(name))
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+    }
+
     /// Settings for tests: local, an OS-assigned port, and the given database.
     pub fn for_test(service: &'static str, database_url: String) -> Self {
         Self {
