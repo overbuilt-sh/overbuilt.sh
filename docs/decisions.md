@@ -36,6 +36,12 @@ One account for every Overbuilt app, in its own `identity` service.
 - **Tokens:** personal API tokens with Cloudflare-style scoped permissions, and
   OAuth 2.1 for MCP clients. Apps verify tokens issued by `identity`; they don't
   store passwords or sessions themselves.
+- **Sessions:** opaque tokens in an HttpOnly `ob_session` cookie on
+  `.overbuilt.sh`, 30 days sliding. Frontends proxy their APIs same-origin.
+  Services check credentials with `POST /identity/v1/introspect` (cached briefly)
+  rather than self-contained JWTs, so revoking takes effect at once.
+- **Emailed codes:** signing in with an emailed code creates the account if the
+  address has none, so there's no separate passwordless sign-up.
 
 ## Frontend
 

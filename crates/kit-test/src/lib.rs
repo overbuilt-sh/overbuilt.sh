@@ -105,11 +105,20 @@ impl TestApp {
         .await
         .expect("build the service");
         tokio::spawn(async move { axum::serve(listener, app).await });
-        let client = reqwest::Client::builder()
+        Self {
+            base_url,
+            client: Self::client(),
+            db,
+        }
+    }
+
+    /// A new HTTP client with its own cookie jar: a second browser or device.
+    pub fn client() -> reqwest::Client {
+        reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
+            .cookie_store(true)
             .build()
-            .expect("HTTP client");
-        Self { base_url, client, db }
+            .expect("HTTP client")
     }
 
     pub fn url(&self, path: &str) -> String {
