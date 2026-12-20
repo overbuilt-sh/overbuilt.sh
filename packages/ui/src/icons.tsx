@@ -298,3 +298,77 @@ export const PencilIcon = makeIcon(
   </>,
 );
 export const SendIcon = makeIcon("Send", <path d="M21 3L10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5 21 3z" />);
+export const BellIcon = makeIcon(
+  "Bell",
+  <>
+    <path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.5 2h-15l1.5-2z" />
+    <path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
+  </>,
+);
+export const CalendarIcon = makeIcon(
+  "Calendar",
+  <>
+    <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+    <path d="M3.5 10h17M8 3v4M16 3v4" />
+  </>,
+);
+export const FlagIcon = makeIcon("Flag", <path d="M5 21V4.5M5 4.5h11.5l-2 4 2 4H5" />);
+export const TagIcon = makeIcon(
+  "Tag",
+  <>
+    <path d="M3.5 12.3V4.5a1 1 0 0 1 1-1h7.8l8.2 8.2a1.5 1.5 0 0 1 0 2.1l-6.3 6.3a1.5 1.5 0 0 1-2.1 0L3.5 12.3z" />
+    <circle cx="8" cy="8" r="1.3" />
+  </>,
+);
+export const LinkIcon = makeIcon(
+  "Link",
+  <path d="M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7L11.6 6.7M14 10a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 0 0 5.7 5.7l1.5-1.5" />,
+);
+export const MessageIcon = makeIcon("Message", <path d="M4 5.5h16v11H9.5L5 20v-3.5H4v-11z" />);
+export const InboxIcon = makeIcon(
+  "Inbox",
+  <>
+    <path d="M3.5 13.5l2.6-8a1.5 1.5 0 0 1 1.4-1h9a1.5 1.5 0 0 1 1.4 1l2.6 8v5.5a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3.5 19v-5.5z" />
+    <path d="M3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5" />
+  </>,
+);
+export const FolderIcon = makeIcon("Folder", <path d="M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4.5l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5v9.5A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5v-12z" />);
+export const ArchiveIcon = makeIcon(
+  "Archive",
+  <>
+    <rect x="3" y="4" width="18" height="4.5" rx="1" />
+    <path d="M5 8.5V19a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19V8.5M10 12.5h4" />
+  </>,
+);
+export const UsersIcon = makeIcon(
+  "Users",
+  <>
+    <circle cx="9" cy="8" r="3.5" />
+    <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.7a3.5 3.5 0 0 1 0 6.6M18 14.4c2.1.8 3.5 2.8 3.5 5.6" />
+  </>,
+);
+export const UserPlusIcon = makeIcon(
+  "UserPlus",
+  <>
+    <circle cx="10" cy="8" r="3.5" />
+    <path d="M3.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M19 8v6M16 11h6" />
+  </>,
+);
+export const AlarmClockIcon = makeIcon(
+  "AlarmClock",
+  <>
+    <circle cx="12" cy="13" r="7.5" />
+    <path d="M12 9.5V13l2.5 1.5M4 5.5l3-2.5M20 5.5l-3-2.5" />
+  </>,
+);
+export const HashIcon = makeIcon("Hash", <path d="M9.5 3.5L7.5 20.5M16.5 3.5l-2 17M4 8.5h16.5M3.5 15.5H20" />);
+export const CircleIcon = makeIcon("Circle", <circle cx="12" cy="12" r="8.5" />);
+export const ActivityIcon = makeIcon("Activity", <path d="M3 12h4l3-7.5 4 15 3-7.5h4" />);
+export const SubtasksIcon = makeIcon(
+  "Subtasks",
+  <>
+    <path d="M5 4v11.5a2 2 0 0 0 2 2h4M5 9h6" />
+    <rect x="13" y="6.5" width="7" height="5" rx="1.5" />
+    <rect x="13" y="15" width="7" height="5" rx="1.5" />
+  </>,
+);

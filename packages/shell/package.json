@@ -1,0 +1,35 @@
+{
+  "name": "@overbuilt/shell",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The chrome every Overbuilt app shares: layouts, sidebar nav, app switcher, user menu and mobile drawer.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@overbuilt/runtime": "workspace:*",
+    "@overbuilt/ui": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -12,6 +12,7 @@ In production every service runs in one process, [`crates/api`](crates/api), at 
 | App | Where | What |
 | --- | --- | --- |
 | [`accounts`](apps/accounts) | accounts.overbuilt.sh (dev: `localhost:5173`) | Sign-in, profile, sessions, API tokens, app launcher |
+| [`tasks`](apps/tasks) | tasks.overbuilt.sh (dev: `localhost:5174`) | Projects, tasks, sharing, comments, reminders, and what needs your attention |
 
 ## Layout
 
@@ -25,6 +26,7 @@ crates/contracts          the onekit-generated Rust, included from gen/ (not com
 templates/service/        what `make new-service` copies
 packages/ui               @overbuilt/ui: design tokens, base styles, icons and React primitives
 packages/runtime          @overbuilt/runtime: features, router, data hooks, session, schema-driven UI
+packages/shell            @overbuilt/shell: the chrome every app shares (nav, app switcher, user menu)
 apps/<app>/               frontends (Vite + React), each a list of features
 ```
 
@@ -35,11 +37,14 @@ You need Docker, Rust 1.100+, Node.js 26 and pnpm 12.
 ```bash
 make install
 make api                      # every service on :7080, after migrating them all
-make web-dev APP=accounts     # http://localhost:5173, proxying the APIs to :7080
+make web-dev APP=accounts     # http://localhost:5173
+make web-dev APP=tasks        # http://localhost:5174
 make web-check                # typecheck, test and build every frontend package
 ```
 
-`make dev SERVICE=tasks` runs one service alone, reloading on change. Without a Resend key in `.env`, emails (sign-in codes and links, invitations, reminders) are printed to the log. With one, they're really sent, so use addresses you own.
+Both apps proxy the APIs (`/identity`, `/tasks/v1`, `/.well-known`) to `:7080`; set `API_PROXY` to use another server. The session cookie is host-only on localhost, so signing in on :5173 signs you in on :5174 too. `make dev SERVICE=tasks` runs one service alone, reloading on change.
+
+Without a Resend key in `.env`, emails (sign-in codes and links, invitations, reminders) are printed to the log. With one, they're really sent, so use addresses you own.
 
 To try the MCP server, add `http://localhost:7080/tasks/v1/mcp` to an MCP client. It signs you in through the accounts app with OAuth.
 

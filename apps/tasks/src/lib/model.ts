@@ -1,0 +1,307 @@
+import type * as api from "@contracts/tasks/v1/types";
+
+/*
+ * The app's view of the tasks API. The generated types mark every field
+ * optional and the server leaves out empty arrays, so responses pass through
+ * these normalizers once, in the query functions, and the UI works with
+ * complete values.
+ */
+
+export const STATUSES = ["todo", "in_progress", "waiting", "done", "cancelled"] as const;
+export type Status = (typeof STATUSES)[number];
+export const OPEN_STATUSES: readonly Status[] = ["todo", "in_progress", "waiting"];
+
+export const STATUS_LABELS: Record<Status, string> = {
+  todo: "To do",
+  in_progress: "In progress",
+  waiting: "Waiting",
+  done: "Done",
+  cancelled: "Cancelled",
+};
+
+export const PRIORITIES = ["none", "low", "medium", "high", "urgent"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
+export const PRIORITY_LABELS: Record<Priority, string> = {
+  none: "No priority",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  urgent: "Urgent",
+};
+
+/** Higher is more pressing, for sorting. */
+export const PRIORITY_RANK: Record<Priority, number> = { none: 0, low: 1, medium: 2, high: 3, urgent: 4 };
+
+export const COLORS = ["gray", "red", "orange", "amber", "green", "teal", "blue", "indigo", "violet", "pink"] as const;
+export type ProjectColor = (typeof COLORS)[number];
+
+/** A color for a new project: the first one no project uses yet (gray last), else the least used. */
+export function nextColor(used: readonly ProjectColor[]): ProjectColor {
+  const order = [...COLORS.filter((c) => c !== "gray"), "gray" as const];
+  const count = (c: ProjectColor) => used.filter((u) => u === c).length;
+  return order.reduce((best, c) => (count(c) < count(best) ? c : best), order[0]!);
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface Link {
+  url: string;
+  title: string;
+}
+
+export interface Task {
+  id: string;
+  projectId: string;
+  parentId: string | null;
+  title: string;
+  notes: string;
+  status: Status;
+  priority: Priority;
+  /** YYYY-MM-DD */
+  dueDate: string | null;
+  tags: string[];
+  links: Link[];
+  assignee: Person | null;
+  createdBy: Person;
+  reminderAt: string | null;
+  snoozedUntil: string | null;
+  completedAt: string | null;
+  subtaskCount: number;
+  subtasksDone: number;
+  commentCount: number;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  color: ProjectColor;
+  isInbox: boolean;
+  role: "owner" | "member";
+  memberCount: number;
+  openTaskCount: number;
+  archived: boolean;
+  createdAt: string;
+}
+
+export interface Member {
+  person: Person;
+  role: "owner" | "member";
+  joinedAt: string;
+}
+
+export interface Invitation {
+  id: string;
+  projectId: string;
+  projectName: string;
+  email: string;
+  invitedBy: Person;
+  createdAt: string;
+}
+
+export interface ProjectDetail {
+  project: Project;
+  members: Member[];
+  invitations: Invitation[];
+}
+
+export interface TaskDetail {
+  task: Task;
+  subtasks: Task[];
+  project: Project;
+}
+
+export interface Comment {
+  id: string;
+  taskId: string;
+  author: Person;
+  body: string;
+  createdAt: string;
+  editedAt: string | null;
+}
+
+export interface Activity {
+  id: string;
+  projectId: string;
+  taskId: string | null;
+  actor: Person;
+  kind: string;
+  summary: string;
+  createdAt: string;
+}
+
+export const REASONS = ["overdue", "due_today", "reminder", "due_soon", "assigned", "commented", "urgent", "high_priority"] as const;
+export type Reason = (typeof REASONS)[number];
+
+export interface AttentionItem {
+  task: Task;
+  reasons: Reason[];
+}
+
+export interface Attention {
+  items: AttentionItem[];
+  invitations: Invitation[];
+  unread: number;
+}
+
+export interface Notification {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  taskId: string | null;
+  projectId: string | null;
+  actor: Person | null;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface Tag {
+  name: string;
+  openCount: number;
+}
+
+/* ---------- Normalizers ---------- */
+
+function oneOf<T extends string>(values: readonly T[], value: string | undefined, fallback: T): T {
+  return (values as readonly string[]).includes(value ?? "") ? (value as T) : fallback;
+}
+
+export function person(p: api.Person | null | undefined): Person {
+  const email = p?.email ?? "";
+  return { id: p?.id ?? "", name: p?.displayName || email || "Someone", email };
+}
+
+export function task(t: api.Task): Task {
+  return {
+    id: t.id ?? "",
+    projectId: t.projectId ?? "",
+    parentId: t.parentId ?? null,
+    title: t.title ?? "",
+    notes: t.notes ?? "",
+    status: oneOf(STATUSES, t.status, "todo"),
+    priority: oneOf(PRIORITIES, t.priority, "none"),
+    dueDate: t.dueDate ?? null,
+    tags: t.tags ?? [],
+    links: (t.links ?? []).map((l) => ({ url: l.url ?? "", title: l.title ?? "" })),
+    assignee: t.assignee ? person(t.assignee) : null,
+    createdBy: person(t.createdBy),
+    reminderAt: t.reminderAt ?? null,
+    snoozedUntil: t.snoozedUntil ?? null,
+    completedAt: t.completedAt ?? null,
+    subtaskCount: t.subtaskCount ?? 0,
+    subtasksDone: t.subtasksDone ?? 0,
+    commentCount: t.commentCount ?? 0,
+    position: t.position ?? 0,
+    createdAt: t.createdAt ?? "",
+    updatedAt: t.updatedAt ?? "",
+  };
+}
+
+export function project(p: api.Project): Project {
+  return {
+    id: p.id ?? "",
+    name: p.name ?? "",
+    description: p.description ?? "",
+    color: oneOf(COLORS, p.color, "gray"),
+    isInbox: p.isInbox ?? false,
+    role: p.role === "owner" ? "owner" : "member",
+    memberCount: p.memberCount ?? 1,
+    openTaskCount: p.openTaskCount ?? 0,
+    archived: p.archived ?? false,
+    createdAt: p.createdAt ?? "",
+  };
+}
+
+export function invitation(i: api.Invitation): Invitation {
+  return {
+    id: i.id ?? "",
+    projectId: i.projectId ?? "",
+    projectName: i.projectName ?? "",
+    email: i.email ?? "",
+    invitedBy: person(i.invitedBy),
+    createdAt: i.createdAt ?? "",
+  };
+}
+
+export function projectDetail(d: api.ProjectDetail): ProjectDetail {
+  return {
+    project: project(d.project ?? {}),
+    members: (d.members ?? []).map((m) => ({ person: person(m.person), role: m.role === "owner" ? "owner" : "member", joinedAt: m.joinedAt ?? "" })),
+    invitations: (d.invitations ?? []).map(invitation),
+  };
+}
+
+export function taskDetail(d: api.TaskDetail): TaskDetail {
+  return { task: task(d.task ?? ({} as api.Task)), subtasks: (d.subtasks ?? []).map(task), project: project(d.project ?? {}) };
+}
+
+export function comment(c: api.Comment): Comment {
+  return {
+    id: c.id ?? "",
+    taskId: c.taskId ?? "",
+    author: person(c.author),
+    body: c.body ?? "",
+    createdAt: c.createdAt ?? "",
+    editedAt: c.editedAt ?? null,
+  };
+}
+
+export function activity(a: api.Activity): Activity {
+  return {
+    id: a.id ?? "",
+    projectId: a.projectId ?? "",
+    taskId: a.taskId ?? null,
+    actor: person(a.actor),
+    kind: a.kind ?? "",
+    summary: a.summary ?? "",
+    createdAt: a.createdAt ?? "",
+  };
+}
+
+export function attention(a: api.Attention): Attention {
+  return {
+    items: (a.items ?? []).map((item) => ({
+      task: task(item.task ?? ({} as api.Task)),
+      reasons: (item.reasons ?? []).filter((r): r is Reason => (REASONS as readonly string[]).includes(r)),
+    })),
+    invitations: (a.invitations ?? []).map(invitation),
+    unread: a.unreadNotifications ?? 0,
+  };
+}
+
+export function notification(n: api.Notification): Notification {
+  return {
+    id: n.id ?? "",
+    kind: n.kind ?? "",
+    title: n.title ?? "",
+    body: n.body ?? "",
+    taskId: n.taskId ?? null,
+    projectId: n.projectId ?? null,
+    actor: n.actor ? person(n.actor) : null,
+    read: n.read ?? false,
+    createdAt: n.createdAt ?? "",
+  };
+}
+
+export function isOpen(t: Pick<Task, "status">): boolean {
+  return (OPEN_STATUSES as readonly string[]).includes(t.status);
+}
+
+/** Tags as the server stores them: lower case, letters, digits, "-" and "_". */
+export function normalizeTag(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^#/, "")
+    .toLowerCase()
+    .replace(/\s+/g, "-")
+    .replace(/[^\p{L}\p{N}_-]/gu, "");
+}

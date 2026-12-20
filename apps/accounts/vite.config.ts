@@ -25,7 +25,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/identity": api,
-      "/tasks": api,
+      "/tasks/v1": api,
       "/.well-known": api,
     },
   },

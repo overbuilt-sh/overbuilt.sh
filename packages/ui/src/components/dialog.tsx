@@ -143,3 +143,48 @@ export function ConfirmDialog({
     </Dialog>
   );
 }
+
+export interface SheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The panel's accessible name. */
+  label: string;
+  children?: ReactNode;
+  className?: string;
+}
+
+/**
+ * A panel that slides in from the right edge, for looking at one item without
+ * leaving a list. Full screen on small viewports. Like Dialog, it's a native
+ * modal <dialog>: focus is trapped, Escape and a backdrop click close it.
+ */
+export function Sheet({ open, onOpenChange, label, children, className }: SheetProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={ref}
+      className={cx("ob-sheet", className)}
+      aria-label={label}
+      onCancel={(e) => {
+        e.preventDefault();
+        onOpenChange(false);
+      }}
+      onClose={() => {
+        if (open) onOpenChange(false);
+      }}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onOpenChange(false);
+      }}
+    >
+      {open ? <div className="ob-sheet-panel">{children}</div> : null}
+    </dialog>
+  );
+}

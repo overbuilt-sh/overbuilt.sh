@@ -14,6 +14,8 @@ export interface ToastOptions {
   variant?: ToastVariant;
   /** Milliseconds before it hides; 0 keeps it until dismissed. */
   duration?: number;
+  /** A button in the toast, such as Undo; pressing it runs onClick and dismisses the toast. */
+  action?: { label: string; onClick: () => void };
 }
 
 interface ToastItem extends ToastOptions {
@@ -82,6 +84,20 @@ export function Toaster() {
               <div className="ob-toast-title">{t.title}</div>
               {t.description ? <div className="ob-toast-description">{t.description}</div> : null}
             </div>
+            {t.action ? (
+              <button
+                type="button"
+                className="ob-button ob-toast-action"
+                data-variant="outline"
+                data-size="sm"
+                onClick={() => {
+                  t.action?.onClick();
+                  dismissToast(t.id);
+                }}
+              >
+                {t.action.label}
+              </button>
+            ) : null}
             <button
               type="button"
               className="ob-button"

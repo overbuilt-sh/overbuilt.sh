@@ -96,7 +96,7 @@ require-app:
 	@test -n "$(APP)" || { echo "set APP, e.g. make $(MAKECMDGOALS) APP=accounts"; exit 2; }
 	@test -f apps/$(APP)/package.json || { echo "no app named $(APP) in apps/"; exit 2; }
 
-web-dev: require-app contracts ## Run a frontend's dev server (APIs proxied to local services): make web-dev APP=accounts
+web-dev: require-app contracts ## Run a frontend's dev server (APIs proxied to :7080, or API_PROXY): make web-dev APP=tasks
 	pnpm --filter ./apps/$(APP) dev
 
 web-test: contracts ## Run every frontend package's unit tests
