@@ -1,5 +1,5 @@
 import { errorMessage, formatRelative, navigate, useQueryClient, useUser } from "@overbuilt/runtime";
-import { Avatar, Badge, Button, ConfirmDialog, Dialog, Field, Input, MailIcon, Skeleton, XIcon, toast } from "@overbuilt/ui";
+import { Avatar, Button, ConfirmDialog, Dialog, Field, Input, MailIcon, Skeleton, XIcon, toast } from "@overbuilt/ui";
 import { useState, type FormEvent } from "react";
 import { projectsApi } from "../../api";
 import { LoadError } from "../../components/atoms";
@@ -105,16 +105,18 @@ export function ShareDialog({ open, onOpenChange, project }: { open: boolean; on
                         </strong>
                         <span>{m.person.email}</span>
                       </div>
-                      {m.role === "owner" ? <Badge variant="outline">Owner</Badge> : null}
+                      <span className="share-role">{m.role === "owner" ? "Owner" : "Member"}</span>
                       {self && m.role !== "owner" ? (
                         <Button variant="outline" size="sm" onClick={() => setRemoving(m)}>
                           Leave
                         </Button>
                       ) : owner && !self ? (
-                        <Button variant="ghost" size="sm" onClick={() => setRemoving(m)} aria-label={`Remove ${m.person.name}`}>
-                          Remove
+                        <Button variant="ghost" size="icon-sm" onClick={() => setRemoving(m)} aria-label={`Remove ${m.person.name}`} title="Remove">
+                          <XIcon />
                         </Button>
-                      ) : null}
+                      ) : (
+                        <span className="share-action-space" aria-hidden="true" />
+                      )}
                     </li>
                   );
                 })}

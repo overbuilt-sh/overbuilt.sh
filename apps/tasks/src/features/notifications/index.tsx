@@ -11,8 +11,9 @@ import { TASKS_KEY, useNotifications, useTasksMutation } from "../../lib/queries
 import "./notifications.css";
 
 /*
- * Reminders, assignments and comments for you. A bell in the chrome shows the
- * unread count from anywhere; the page lists them and marks them read.
+ * Reminders, assignments and comments for you. The bell in the chrome is the
+ * way in from anywhere, with the unread count, so there's no nav entry too;
+ * the page lists them and marks them read.
  */
 
 const POLL_MS = 60_000;
@@ -145,6 +146,5 @@ function NotificationItem({ notification: n, onRead }: { notification: Notificat
 export const notifications = defineFeature({
   id: "notifications",
   routes: [{ path: "/notifications", component: NotificationsPage }],
-  nav: { label: "Notifications", icon: BellIcon, order: 5 },
   slots: { header: NotificationBell },
 });

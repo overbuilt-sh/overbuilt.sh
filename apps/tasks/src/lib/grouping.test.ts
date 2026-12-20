@@ -32,6 +32,7 @@ describe("groupTasks by due date", () => {
     const sections = groupTasks(tasks, "due", today);
     expect(sections.map((s) => s.id)).toEqual(["overdue", "today", "tomorrow", "soon", "later", "none"]);
     expect(sections[0]!.tone).toBe("danger");
+    expect(sections.filter((s) => s.hideDue).map((s) => s.id)).toEqual(["today", "tomorrow"]);
     expect(groupTasks([tasks[0]!], "due", today).map((s) => s.label)).toEqual(["No date"]);
   });
 
@@ -115,7 +116,7 @@ describe("groupAttention", () => {
   });
 
   it("shows as chips only what the heading doesn't say", () => {
-    expect(extraReasons(item("x", ["overdue", "high_priority", "assigned"]), "overdue")).toEqual(["high_priority", "assigned"]);
+    expect(extraReasons(item("x", ["overdue", "high_priority", "assigned"]), "overdue")).toEqual(["assigned"]);
     expect(extraReasons(item("x", ["assigned", "commented", "due_soon"]), "new")).toEqual([]);
   });
 });

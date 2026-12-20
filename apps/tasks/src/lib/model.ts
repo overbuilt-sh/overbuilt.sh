@@ -36,6 +36,13 @@ export const PRIORITY_RANK: Record<Priority, number> = { none: 0, low: 1, medium
 export const COLORS = ["gray", "red", "orange", "amber", "green", "teal", "blue", "indigo", "violet", "pink"] as const;
 export type ProjectColor = (typeof COLORS)[number];
 
+/** A color for a new project: the first one no project uses yet (gray last), else the least used. */
+export function nextColor(used: readonly ProjectColor[]): ProjectColor {
+  const order = [...COLORS.filter((c) => c !== "gray"), "gray" as const];
+  const count = (c: ProjectColor) => used.filter((u) => u === c).length;
+  return order.reduce((best, c) => (count(c) < count(best) ? c : best), order[0]!);
+}
+
 export interface Person {
   id: string;
   name: string;

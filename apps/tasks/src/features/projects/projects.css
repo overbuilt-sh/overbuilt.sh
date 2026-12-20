@@ -196,6 +196,31 @@
   gap: var(--space-5);
 }
 
+/* Two views of one project read better as underlined tabs than as a segmented bar. */
+.proj-tabs .ob-tabs-list {
+  justify-self: start;
+  gap: var(--space-4);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.proj-tabs .ob-tabs-trigger {
+  height: 2rem;
+  padding: 0 0.125rem;
+  border-radius: 0;
+  box-shadow: inset 0 -2px 0 transparent;
+}
+
+.proj-tabs .ob-tabs-trigger[aria-selected="true"] {
+  background: transparent;
+  box-shadow: inset 0 -2px 0 var(--foreground);
+}
+
+.proj-tabs .ob-tabs-trigger:focus-visible {
+  border-radius: var(--radius-xs);
+}
+
 .proj-tabs .ob-tabs-trigger svg {
   width: 0.875rem;
   height: 0.875rem;
@@ -402,6 +427,17 @@
   gap: var(--space-3);
   min-height: 3rem;
   padding: var(--space-1) 0;
+}
+
+.share-role {
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+
+/* Keeps roles lined up whether or not a row has an action. */
+.share-action-space {
+  width: 2rem;
+  flex-shrink: 0;
 }
 
 .share-who {

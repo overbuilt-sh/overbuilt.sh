@@ -60,9 +60,11 @@ export interface TaskRowProps {
   done: boolean;
   onToggle: () => void;
   href: string;
+  /** Leave out the due date when the section heading already says it (but still flag it overdue). */
+  hideDue?: boolean | undefined;
 }
 
-export function TaskRow({ task, project, chips, done, onToggle, href }: TaskRowProps) {
+export function TaskRow({ task, project, chips, done, onToggle, href, hideDue }: TaskRowProps) {
   const today = useToday();
   const snoozed = task.snoozedUntil && new Date(task.snoozedUntil).getTime() > Date.now();
   const reminder = task.reminderAt && new Date(task.reminderAt).getTime() > Date.now();
@@ -74,7 +76,7 @@ export function TaskRow({ task, project, chips, done, onToggle, href }: TaskRowP
         <span className="tk-row-meta">
           {chips}
           {task.status === "in_progress" || task.status === "waiting" || task.status === "cancelled" ? <StatusBadge status={task.status} /> : null}
-          {task.dueDate ? <DueLabel due={task.dueDate} today={today} done={done} /> : null}
+          {task.dueDate && !hideDue ? <DueLabel due={task.dueDate} today={today} done={done} /> : null}
           <PriorityFlag priority={task.priority} />
           {project ? <ProjectLabel project={project} link={false} /> : null}
           {task.tags.map((tag) => (
@@ -139,6 +141,7 @@ export function TaskList({ sections, projectOf, chipsFor, className }: TaskListP
                 done={shownDone(task)}
                 onToggle={() => toggle(task)}
                 href={href(task.id)}
+                hideDue={section.hideDue}
               />
             ))}
           </ul>

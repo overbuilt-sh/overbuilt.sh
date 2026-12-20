@@ -146,7 +146,9 @@ function AppLayout({
         </Button>
         <Link to="/" className="shell-brand" aria-label={`Overbuilt ${name} home`}>
           <Logo />
-          <span>{name}</span>
+          <span>
+            Overbuilt <span className="shell-brand-sub">{name}</span>
+          </span>
         </Link>
         <SlotList slot={slots.header} className="shell-header-slot" />
         <UserMenu app={app} compact />

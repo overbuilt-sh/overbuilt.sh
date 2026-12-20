@@ -77,6 +77,8 @@ export function DueLabel({ due, today, done = false }: { due: string; today: str
 }
 
 export function PriorityFlag({ priority, withLabel = false }: { priority: Priority; withLabel?: boolean }) {
+  // Only what stands out gets a flag; medium and low show on the check's ring alone.
+  if (priority !== "urgent" && priority !== "high" && !withLabel) return null;
   if (priority === "none") return null;
   return (
     <span className="tk-priority" data-priority={priority} title={`${PRIORITY_LABELS[priority]} priority`}>

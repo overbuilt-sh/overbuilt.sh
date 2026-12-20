@@ -86,6 +86,17 @@ export function describeDue(due: string, today: string): string {
   return `Due ${formatDue(due, today, { long: true })}`;
 }
 
+/** A due date with how far off it is, for the task's properties: "Fri, Dec 18 · 2 days overdue". */
+export function formatDueDetail(due: string, today: string): string {
+  const days = daysBetween(today, due);
+  const date = formatDateLong(due, today);
+  if (days < -1) return `${date} · ${-days} days overdue`;
+  if (days === -1) return `${date} · yesterday`;
+  if (days === 0) return `${date} · today`;
+  if (days === 1) return `${date} · tomorrow`;
+  return date;
+}
+
 /** The next given weekday (0 = Sunday) strictly after `iso`. */
 export function nextWeekday(iso: string, weekday: number): string {
   const day = parseISODate(iso).getDay();

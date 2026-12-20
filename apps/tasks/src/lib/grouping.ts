@@ -27,6 +27,8 @@ export interface Section {
   label: string;
   tasks: Task[];
   tone?: SectionTone;
+  /** The heading already says when these are due, so rows leave the date out. */
+  hideDue?: boolean;
 }
 
 const byPosition = (a: Task, b: Task) => a.position - b.position || a.createdAt.localeCompare(b.createdAt);
@@ -52,8 +54,10 @@ function chain(...comparators: Array<(a: Task, b: Task) => number>) {
 /** The default order inside a section: most pressing first, then soonest, then the project's own order. */
 export const sortPressing = chain(byPriority, byDue, byPosition);
 
-function sections(entries: Array<[string, string, Task[], SectionTone?]>): Section[] {
-  return entries.filter(([, , tasks]) => tasks.length > 0).map(([id, label, tasks, tone]) => ({ id, label, tasks, ...(tone ? { tone } : {}) }));
+function sections(entries: Array<[string, string, Task[], SectionTone?, boolean?]>): Section[] {
+  return entries
+    .filter(([, , tasks]) => tasks.length > 0)
+    .map(([id, label, tasks, tone, hideDue]) => ({ id, label, tasks, ...(tone ? { tone } : {}), ...(hideDue ? { hideDue } : {}) }));
 }
 
 export function groupTasks(tasks: Task[], by: GroupBy, today: string, meId?: string): Section[] {
@@ -64,8 +68,8 @@ export function groupTasks(tasks: Task[], by: GroupBy, today: string, meId?: str
       const inDueOrder = chain(byDue, byPriority, byPosition);
       return sections([
         ["overdue", "Overdue", buckets.overdue!.sort(inDueOrder), "danger"],
-        ["today", "Today", buckets.today!.sort(sortPressing), "accent"],
-        ["tomorrow", "Tomorrow", buckets.tomorrow!.sort(sortPressing)],
+        ["today", "Today", buckets.today!.sort(sortPressing), "accent", true],
+        ["tomorrow", "Tomorrow", buckets.tomorrow!.sort(sortPressing), undefined, true],
         ["soon", "Next 7 days", buckets.soon!.sort(inDueOrder)],
         ["later", "Later", buckets.later!.sort(inDueOrder)],
         ["none", "No date", buckets.none!.sort(chain(byPriority, byPosition))],
@@ -123,6 +127,7 @@ export function groupByDay(tasks: Task[], today: string): Section[] {
       id: date,
       label: ahead <= 1 ? `${formatDue(date, today)} · ${formatDateLong(date, today)}` : formatDateLong(date, today),
       tasks: days.get(date)!.sort(sortPressing),
+      hideDue: true,
       ...(ahead === 0 ? { tone: "accent" as const } : {}),
     });
   }
@@ -151,7 +156,7 @@ const REASON_SECTIONS: Array<{ id: string; label: string; reasons: Reason[]; ton
   { id: "overdue", label: "Overdue", reasons: ["overdue"], tone: "danger" },
   { id: "today", label: "Due today", reasons: ["due_today"], tone: "accent" },
   { id: "reminder", label: "Reminders", reasons: ["reminder"] },
-  { id: "new", label: "New for you", reasons: ["assigned", "commented"] },
+  { id: "new", label: "Assigned and comments", reasons: ["assigned", "commented"] },
   { id: "priority", label: "High priority", reasons: ["urgent", "high_priority"] },
   { id: "soon", label: "Coming up", reasons: ["due_soon"] },
 ];
@@ -182,5 +187,7 @@ export function groupAttention(items: AttentionItem[]): AttentionSection[] {
 /** The reasons worth showing as chips: the ones the section heading doesn't already say. */
 export function extraReasons(item: AttentionItem, sectionId: string): Reason[] {
   const section = REASON_SECTIONS.find((s) => s.id === sectionId);
-  return item.reasons.filter((r) => !section?.reasons.includes(r) && r !== "overdue" && r !== "due_today" && r !== "due_soon");
+  // Dates show on the row, and priority on its check and flag, so neither needs a chip.
+  const shownElsewhere: Reason[] = ["overdue", "due_today", "due_soon", "urgent", "high_priority"];
+  return item.reasons.filter((r) => !section?.reasons.includes(r) && !shownElsewhere.includes(r));
 }

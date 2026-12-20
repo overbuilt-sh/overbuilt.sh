@@ -94,7 +94,15 @@ function HomePage() {
           {sections.map((section) => (
             <TaskList
               key={section.id}
-              sections={[{ id: section.id, label: section.label, tasks: section.items.map((i) => i.task), ...(section.tone ? { tone: section.tone } : {}) }]}
+              sections={[
+                {
+                  id: section.id,
+                  label: section.label,
+                  tasks: section.items.map((i) => i.task),
+                  ...(section.tone ? { tone: section.tone } : {}),
+                  ...(section.id === "today" ? { hideDue: true } : {}),
+                },
+              ]}
               projectOf={projectOf}
               chipsFor={(task) => {
                 const item = byTask.get(task.id);

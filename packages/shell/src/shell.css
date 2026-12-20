@@ -370,6 +370,13 @@ main:focus {
     margin-right: auto;
   }
 
+  .shell-topbar .shell-brand > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .shell-drawer[open] {
     display: block;
     margin: 0;

@@ -56,8 +56,8 @@
 }
 
 .home-reason[data-reason="commented"] {
-  background: var(--success-soft);
-  color: var(--success-text);
+  background: var(--muted);
+  color: var(--foreground);
 }
 
 .home-reason[data-reason="reminder"] {

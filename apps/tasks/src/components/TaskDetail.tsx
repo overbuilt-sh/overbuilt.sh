@@ -33,7 +33,7 @@ import {
 } from "@overbuilt/ui";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { commentsApi, tasksApi } from "../api";
-import { formatMoment, fromDateTimeLocal, isISODate, snoozePresets, toDateTimeLocal } from "../lib/dates";
+import { dueState, formatDueDetail, formatMoment, fromDateTimeLocal, isISODate, localToday, snoozePresets, toDateTimeLocal } from "../lib/dates";
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, isOpen, normalizeTag, type Link as TaskLink, type Priority, type Status, type Task, type TaskDetail as Detail } from "../lib/model";
 import { TASKS_KEY, updateTask, useComments, useProject, useProjects, useTask, useTaskActivity, useTasksMutation, type TaskPatch } from "../lib/queries";
 import { LoadError, ProjectLabel, TaskCheck } from "./atoms";
@@ -146,6 +146,7 @@ function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; var
           ) : null}
         </nav>
         <div className="tk-detail-actions">
+          {isOpen(task) ? <SnoozeMenu task={task} onPatch={(p) => patch.mutate(p)} /> : null}
           {variant === "sheet" ? (
             <Link to={`/tasks/${task.id}`} className="ob-button" data-variant="ghost" data-size="icon-sm" aria-label="Open as a page" title="Open as a page">
               <ArrowUpRightIcon />
@@ -289,29 +290,88 @@ function Prop({ label, htmlFor, children }: { label: string; htmlFor?: string; c
   );
 }
 
+/**
+ * A date (or date and time) shown the way the rest of the app writes it, that
+ * opens the browser's own picker. The native input stays in the page, hidden,
+ * so the picker, its keyboard handling and the value format are the browser's.
+ */
+function PickerField({
+  label,
+  type,
+  value,
+  display,
+  empty,
+  tone,
+  clearLabel,
+  onPick,
+  onClear,
+}: {
+  label: string;
+  type: "date" | "datetime-local";
+  value: string;
+  display: string;
+  empty: string;
+  tone?: string | undefined;
+  clearLabel: string;
+  onPick: (value: string) => void;
+  onClear: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const open = () => {
+    const el = input.current;
+    if (!el) return;
+    try {
+      el.showPicker();
+    } catch {
+      el.focus();
+    }
+  };
+  return (
+    <div className="tk-pick">
+      <button
+        type="button"
+        className="tk-prop-button"
+        aria-label={`${label}: ${value ? display : "none"}`}
+        data-tone={tone}
+        data-empty={!value || undefined}
+        onClick={open}
+      >
+        {value ? display : empty}
+      </button>
+      <input
+        ref={input}
+        type={type}
+        className="tk-pick-input"
+        tabIndex={-1}
+        aria-hidden="true"
+        value={value}
+        onChange={(e) => e.currentTarget.value && onPick(e.currentTarget.value)}
+      />
+      {value ? (
+        <Button variant="ghost" size="icon-sm" className="tk-pick-clear" aria-label={clearLabel} onClick={onClear}>
+          <XIcon />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function Properties({ task, onPatch }: { task: Task; onPatch: (patch: TaskPatch) => void }) {
   const id = useId();
   const project = useProject(task.projectId);
   const projects = useProjects();
   const members = project.data?.members ?? [];
   const setTags = useTasksMutation((tags: string[]) => tasksApi.setTags({ id: task.id, tags }), { errorTitle: "Couldn't save the tags" });
-  const [due, setDue] = useState(task.dueDate ?? "");
-  const [reminder, setReminder] = useState(toDateTimeLocal(task.reminderAt));
-  useEffect(() => setDue(task.dueDate ?? ""), [task.dueDate]);
-  useEffect(() => setReminder(toDateTimeLocal(task.reminderAt)), [task.reminderAt]);
-
-  const commitReminder = () => {
-    const next = fromDateTimeLocal(reminder);
-    if ((next ?? null) !== (task.reminderAt ? new Date(task.reminderAt).toISOString() : null)) onPatch({ reminderAt: next });
-  };
+  const today = localToday();
 
   const assigneeKnown = !task.assignee || members.some((m) => m.person.id === task.assignee?.id);
   const movable = (projects.data ?? []).filter((p) => !p.archived || p.id === task.projectId);
+  const reminderPast = task.reminderAt && new Date(task.reminderAt).getTime() < Date.now();
 
   return (
     <div className="tk-props">
       <Prop label="Status" htmlFor={`${id}-status`}>
-        <Select id={`${id}-status`} value={task.status} onChange={(e) => onPatch({ status: e.currentTarget.value as Status })}>
+        <Select id={`${id}-status`} value={task.status} data-status={task.status} onChange={(e) => onPatch({ status: e.currentTarget.value as Status })}>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
               {STATUS_LABELS[s]}
@@ -320,37 +380,32 @@ function Properties({ task, onPatch }: { task: Task; onPatch: (patch: TaskPatch)
         </Select>
       </Prop>
       <Prop label="Priority" htmlFor={`${id}-priority`}>
-        <Select id={`${id}-priority`} value={task.priority} onChange={(e) => onPatch({ priority: e.currentTarget.value as Priority })}>
+        <Select id={`${id}-priority`} value={task.priority} data-priority={task.priority} onChange={(e) => onPatch({ priority: e.currentTarget.value as Priority })}>
           {[...PRIORITIES].reverse().map((p) => (
             <option key={p} value={p}>
-              {PRIORITY_LABELS[p]}
+              {p === "none" ? "No priority" : PRIORITY_LABELS[p]}
             </option>
           ))}
         </Select>
       </Prop>
-      <Prop label="Due date" htmlFor={`${id}-due`}>
-        <div className="tk-prop-row">
-          <Input
-            id={`${id}-due`}
-            type="date"
-            value={due}
-            onChange={(e) => {
-              const v = e.currentTarget.value;
-              setDue(v);
-              if (isISODate(v) && v !== task.dueDate) onPatch({ dueDate: v });
-            }}
-          />
-          {task.dueDate ? (
-            <Button variant="ghost" size="icon-sm" aria-label="Clear the due date" onClick={() => onPatch({ dueDate: null })}>
-              <XIcon />
-            </Button>
-          ) : null}
-        </div>
+      <Prop label="Due date">
+        <PickerField
+          label="Due date"
+          type="date"
+          value={task.dueDate ?? ""}
+          display={task.dueDate ? formatDueDetail(task.dueDate, today) : ""}
+          empty="Add a due date"
+          tone={task.dueDate && isOpen(task) && dueState(task.dueDate, today) === "overdue" ? "danger" : undefined}
+          clearLabel="Clear the due date"
+          onPick={(v) => isISODate(v) && v !== task.dueDate && onPatch({ dueDate: v })}
+          onClear={() => onPatch({ dueDate: null })}
+        />
       </Prop>
       <Prop label="Assignee" htmlFor={`${id}-assignee`}>
         <Select
           id={`${id}-assignee`}
           value={task.assignee?.id ?? ""}
+          data-empty={!task.assignee || undefined}
           onChange={(e) => onPatch({ assigneeId: e.currentTarget.value || null })}
           disabled={project.isLoading}
         >
@@ -363,25 +418,20 @@ function Properties({ task, onPatch }: { task: Task; onPatch: (patch: TaskPatch)
           {!assigneeKnown && task.assignee ? <option value={task.assignee.id}>{task.assignee.name}</option> : null}
         </Select>
       </Prop>
-      <Prop label="Reminder" htmlFor={`${id}-reminder`}>
-        <div className="tk-prop-row">
-          <Input
-            id={`${id}-reminder`}
-            type="datetime-local"
-            value={reminder}
-            onChange={(e) => setReminder(e.currentTarget.value)}
-            onBlur={commitReminder}
-            onKeyDown={(e) => e.key === "Enter" && commitReminder()}
-          />
-          {task.reminderAt ? (
-            <Button variant="ghost" size="icon-sm" aria-label="Clear the reminder" onClick={() => onPatch({ reminderAt: null })}>
-              <XIcon />
-            </Button>
-          ) : null}
-        </div>
-      </Prop>
-      <Prop label="Snooze">
-        <SnoozeMenu task={task} onPatch={onPatch} />
+      <Prop label="Reminder">
+        <PickerField
+          label="Reminder"
+          type="datetime-local"
+          value={toDateTimeLocal(task.reminderAt)}
+          display={task.reminderAt ? `${formatMoment(task.reminderAt)}${reminderPast ? " · sent" : ""}` : ""}
+          empty="Add a reminder"
+          clearLabel="Clear the reminder"
+          onPick={(v) => {
+            const next = fromDateTimeLocal(v);
+            if (next && next !== (task.reminderAt ? new Date(task.reminderAt).toISOString() : null)) onPatch({ reminderAt: next });
+          }}
+          onClear={() => onPatch({ reminderAt: null })}
+        />
       </Prop>
       {task.parentId ? null : (
         <Prop label="Project" htmlFor={`${id}-project`}>
@@ -409,7 +459,7 @@ function Properties({ task, onPatch }: { task: Task; onPatch: (patch: TaskPatch)
           id={`${id}-tags`}
           value={task.tags}
           max={20}
-          placeholder="Add a tag"
+          placeholder={task.tags.length ? "Add" : "Add a tag"}
           onChange={(next) => {
             const tags = [...new Set(next.map(normalizeTag).filter(Boolean))];
             if (tags.join() !== task.tags.join()) setTags.mutate(tags);
@@ -426,10 +476,10 @@ function SnoozeMenu({ task, onPatch }: { task: Task; onPatch: (patch: TaskPatch)
   return (
     <DropdownMenu
       label="Snooze until"
+      align="end"
       trigger={
-        <Button variant="outline" size="sm" className="tk-snooze-trigger">
+        <Button variant="ghost" size="icon-sm" aria-label={snoozed ? `Snoozed until ${formatMoment(task.snoozedUntil!)}` : "Snooze"} title="Snooze" data-active={snoozed || undefined}>
           <AlarmClockIcon />
-          {snoozed ? `Until ${formatMoment(task.snoozedUntil!)}` : "Snooze"}
         </Button>
       }
     >

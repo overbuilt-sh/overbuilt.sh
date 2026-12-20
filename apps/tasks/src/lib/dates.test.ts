@@ -3,6 +3,7 @@ import {
   addDays,
   daysBetween,
   describeDue,
+  formatDueDetail,
   dueState,
   formatDateLong,
   formatDue,
@@ -70,6 +71,9 @@ describe("due dates", () => {
 
   it("describes due dates for screen readers", () => {
     expect(describeDue("2026-12-17", today)).toBe("3 days overdue");
+    expect(formatDueDetail("2026-12-18", today)).toBe("Fri, Dec 18 · 2 days overdue");
+    expect(formatDueDetail(today, today)).toBe("Sun, Dec 20 · today");
+    expect(formatDueDetail("2027-01-15", today)).toBe("Fri, Jan 15, 2027");
     expect(describeDue("2026-12-19", today)).toBe("Due yesterday");
     expect(describeDue(today, today)).toBe("Due today");
   });

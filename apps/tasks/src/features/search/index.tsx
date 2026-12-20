@@ -1,14 +1,14 @@
-import { defineFeature, setSearchParams, useSearchParams } from "@overbuilt/runtime";
+import { Link, defineFeature, setSearchParams, useSearchParams } from "@overbuilt/runtime";
 import { PageHeader } from "@overbuilt/shell";
-import { EmptyState, SearchIcon, Switch } from "@overbuilt/ui";
+import { Button, EmptyState, HashIcon, SearchIcon, Switch, XIcon } from "@overbuilt/ui";
 import { useEffect, useMemo, useState } from "react";
 import { LoadError } from "../../components/atoms";
 import { TaskList, TaskListSkeleton } from "../../components/TaskList";
 import { TaskSheet } from "../../components/TaskSheet";
 import { useProjectLookup } from "../../components/views";
 import { sortPressing } from "../../lib/grouping";
-import { isOpen } from "../../lib/model";
-import { useTaskList } from "../../lib/queries";
+import { isOpen, normalizeTag } from "../../lib/model";
+import { useTags, useTaskList } from "../../lib/queries";
 import "./search.css";
 
 /* Search titles and notes across every project, with the query in the URL. */
@@ -20,6 +20,13 @@ function SearchPage() {
   const mine = params.get("mine") === "1";
   const [draft, setDraft] = useState(q);
   const projectOf = useProjectLookup();
+  const tags = useTags();
+  // Search reads titles and notes; a tag named like the query is one click away.
+  const tagMatches = useMemo(() => {
+    const needle = normalizeTag(q);
+    if (!needle) return [];
+    return (tags.data ?? []).filter((t) => t.name.includes(needle)).slice(0, 5);
+  }, [tags.data, q]);
 
   // Typing updates the URL after a pause, so results don't refetch on every key.
   useEffect(() => {
@@ -62,12 +69,38 @@ function SearchPage() {
             maxLength={200}
             autoFocus
           />
+          {draft ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Clear the search"
+              onClick={() => {
+                setDraft("");
+                setSearchParams({ q: null });
+              }}
+            >
+              <XIcon />
+            </Button>
+          ) : null}
         </div>
         <div className="search-filters">
           <Switch label="Assigned to me" checked={mine} onCheckedChange={(on) => setSearchParams({ mine: on ? "1" : null })} />
           <Switch label="Include completed" checked={all} onCheckedChange={(on) => setSearchParams({ all: on ? "1" : null })} />
         </div>
       </form>
+      {tagMatches.length > 0 ? (
+        <div className="search-tags" aria-label="Matching tags">
+          <span className="tk-quiet">Tags</span>
+          {tagMatches.map((t) => (
+            <Link key={t.name} to={`/tags/${encodeURIComponent(t.name)}`} className="search-tag">
+              <HashIcon />
+              {t.name}
+              <span>{t.openCount} open</span>
+            </Link>
+          ))}
+        </div>
+      ) : null}
       {!enabled ? (
         <EmptyState icon={<SearchIcon />} title="Search your tasks" description="Type a word or two. Results come from every project you're in." bordered={false} />
       ) : results.isLoading ? (

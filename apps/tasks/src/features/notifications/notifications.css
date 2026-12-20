@@ -52,26 +52,20 @@
   outline-offset: 1px;
 }
 
+/* Plain rows: unread ones are marked by a dot and a bolder title, not a card. */
 .notif-list {
   list-style: none;
   padding: 0;
   display: grid;
-  gap: var(--space-2);
+  border-top: 1px solid var(--border);
 }
 
 .notif-item {
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
-}
-
-.notif-item[data-unread] {
-  background: color-mix(in srgb, var(--info-soft) 55%, var(--card));
-  border-color: color-mix(in srgb, var(--info-soft-border) 70%, var(--border));
+  padding: var(--space-3) var(--space-1) var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--border);
 }
 
 .notif-icon {
@@ -90,19 +84,8 @@
   height: 1rem;
 }
 
-.notif-icon[data-kind="reminder"] {
-  background: var(--warning-soft);
-  color: var(--warning-text);
-}
-
-.notif-icon[data-kind="assigned"] {
-  background: var(--info-soft);
-  color: var(--info-text);
-}
-
-.notif-icon[data-kind="comment"] {
-  background: var(--success-soft);
-  color: var(--success-text);
+.notif-item[data-unread] .notif-icon {
+  color: var(--foreground);
 }
 
 .notif-main {
@@ -125,7 +108,7 @@
 }
 
 .notif-title {
-  font-weight: 500;
+  font-weight: 400;
   overflow-wrap: anywhere;
 }
 

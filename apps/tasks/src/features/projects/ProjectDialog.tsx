@@ -2,8 +2,8 @@ import { errorMessage, navigate } from "@overbuilt/runtime";
 import { Button, CheckIcon, Dialog, Field, Input, Textarea } from "@overbuilt/ui";
 import { useEffect, useState, type FormEvent } from "react";
 import { projectsApi } from "../../api";
-import { COLORS, project as toProject, type Project, type ProjectColor } from "../../lib/model";
-import { useTasksMutation } from "../../lib/queries";
+import { COLORS, nextColor, project as toProject, type Project, type ProjectColor } from "../../lib/model";
+import { useProjects, useTasksMutation } from "../../lib/queries";
 
 /** Creates a project, or edits one's name, description and color. */
 export function ProjectDialog({ open, onOpenChange, project }: { open: boolean; onOpenChange: (open: boolean) => void; project?: Project }) {
@@ -13,14 +13,16 @@ export function ProjectDialog({ open, onOpenChange, project }: { open: boolean; 
   const [color, setColor] = useState<ProjectColor>("blue");
   const [error, setError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | undefined>();
+  const projects = useProjects({ includeArchived: true });
 
   useEffect(() => {
     if (!open) return;
     setName(project?.name ?? "");
     setDescription(project?.description ?? "");
-    setColor(project?.color ?? COLORS[(Math.random() * (COLORS.length - 1) + 1) | 0]!);
+    setColor(project?.color ?? nextColor((projects.data ?? []).filter((p) => !p.isInbox).map((p) => p.color)));
     setError(undefined);
     setFormError(undefined);
+    // Only when it opens: a refetch mustn't change a color someone picked.
   }, [open, project]);
 
   const save = useTasksMutation(

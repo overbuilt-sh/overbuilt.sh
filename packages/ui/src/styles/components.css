@@ -907,7 +907,8 @@
   max-height: none;
   border: 0;
   border-left: 1px solid var(--border);
-  background: var(--background);
+  /* The popover surface: a step above the page in dark mode, so the panel reads as on top. */
+  background: var(--popover);
   color: var(--foreground);
   box-shadow: var(--shadow-lg);
 }

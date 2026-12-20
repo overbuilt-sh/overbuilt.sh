@@ -42,3 +42,52 @@
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-6);
 }
+
+/* Our own clear button instead of the browser's. */
+.search-field input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.search-field .ob-button {
+  color: var(--muted-foreground);
+}
+
+.search-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.search-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 1.75rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.search-tag:hover {
+  background: var(--accent);
+}
+
+.search-tag:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.search-tag svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--muted-foreground);
+}
+
+.search-tag span {
+  color: var(--muted-foreground);
+  font-weight: 400;
+  font-size: var(--text-xs);
+}
