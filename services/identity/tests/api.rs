@@ -992,3 +992,25 @@ async fn bad_oauth_requests_are_refused() {
     .await;
     assert_eq!(stranger.status(), 401);
 }
+
+#[tokio::test]
+async fn reconnecting_an_app_replaces_its_connection() {
+    let app = TestApp::spawn::<Identity>().await;
+    let (browser, _) = signed_up(&app).await;
+    // The same app registers again each time it connects, as MCP clients do.
+    for _ in 0..2 {
+        let client_id = register_client(&app).await;
+        let (_, challenge) = pkce();
+        let request_id = start_authorization(&app, &client_id, &challenge).await;
+        let approved = post(
+            &app,
+            &browser,
+            &format!("/identity/v1/oauth/requests/{request_id}/approve"),
+            json!({ "policies": [{ "permissions": ["tasks.tasks.read"], "resources": ["*"] }] }),
+        )
+        .await;
+        assert_eq!(approved.status(), 200);
+    }
+    let connections = json(get(&app, &browser, "/identity/v1/connections").await).await;
+    assert_eq!(connections["connections"].as_array().unwrap().len(), 1);
+}

@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/brand/overbuilt-wordmark.png" alt="Overbuilt" width="420"></p>
+
 # overbuilt.sh
 
 Small, deliberately overbuilt projects, in one repository.
@@ -28,6 +30,7 @@ packages/ui               @overbuilt/ui: design tokens, base styles, icons and R
 packages/runtime          @overbuilt/runtime: features, router, data hooks, session, schema-driven UI
 packages/shell            @overbuilt/shell: the chrome every app shares (nav, app switcher, user menu)
 apps/<app>/               frontends (Vite + React), each a list of features
+docs/brand/               the logo: mark and wordmark, as SVG and PNG (in code: OverbuiltMark, OverbuiltWordmark)
 ```
 
 ## Getting started

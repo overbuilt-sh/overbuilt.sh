@@ -21,13 +21,6 @@ pub trait OAuthStore: Send + Sync + 'static {
     fn insert_grant(&self, grant: &Grant) -> impl Future<Output = anyhow::Result<()>> + Send;
     fn grant(&self, id: Uuid) -> impl Future<Output = anyhow::Result<Option<Grant>>> + Send;
     fn active_grants(&self, user_id: UserId) -> impl Future<Output = anyhow::Result<Vec<(Grant, Client)>>> + Send;
-    /// Revokes the user's active grants for a client, returning their ids.
-    fn revoke_grants_for_client(
-        &self,
-        user_id: UserId,
-        client_id: Uuid,
-        now: DateTime<Utc>,
-    ) -> impl Future<Output = anyhow::Result<Vec<Uuid>>> + Send;
     /// Revokes one grant; false if it wasn't active.
     fn revoke_grant(&self, id: Uuid, now: DateTime<Utc>) -> impl Future<Output = anyhow::Result<bool>> + Send;
     fn insert_refresh(&self, token: &RefreshToken) -> impl Future<Output = anyhow::Result<()>> + Send;
@@ -217,15 +210,18 @@ impl<S: OAuthStore, T: TokenStore> OAuth<S, T> {
     }
 
     /// The user allows the app `policies`; returns where to send them: back to the
-    /// app with a code. Any earlier connection to the same app is replaced.
+    /// app with a code. Any earlier connection to the same app (even registered
+    /// anew) is replaced, so reconnecting doesn't pile up entries.
     pub async fn approve(&self, user_id: UserId, id: &str, policies: &[PolicyInput], now: DateTime<Utc>) -> Result<String, Error> {
         let (mut request, client) = self.pending(id, now).await?;
         let checked = self.tokens.policies(policies)?;
         if checked.is_empty() {
             return Err(OAuthError::InvalidScope("allow the app at least one permission".into()).into());
         }
-        for old in self.store.revoke_grants_for_client(user_id, client.id, now).await? {
-            self.tokens.revoke_for_grant(old, now).await?;
+        for (old, old_client) in self.store.active_grants(user_id).await? {
+            if old_client.same_app_as(&client) {
+                self.revoke(old.id, now).await?;
+            }
         }
         let scopes = checked
             .iter()

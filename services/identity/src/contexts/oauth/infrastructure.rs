@@ -265,18 +265,6 @@ impl OAuthStore for PgOAuthStore {
         Ok(grants)
     }
 
-    async fn revoke_grants_for_client(&self, user_id: UserId, client_id: Uuid, now: DateTime<Utc>) -> anyhow::Result<Vec<Uuid>> {
-        let ids: Vec<(Uuid,)> = sqlx::query_as(
-            "UPDATE oauth_grants SET revoked_at = $3 WHERE user_id = $1 AND client_id = $2 AND revoked_at IS NULL RETURNING id",
-        )
-        .bind(user_id.as_uuid())
-        .bind(client_id)
-        .bind(now)
-        .fetch_all(&self.db)
-        .await?;
-        Ok(ids.into_iter().map(|(id,)| id).collect())
-    }
-
     async fn revoke_grant(&self, id: Uuid, now: DateTime<Utc>) -> anyhow::Result<bool> {
         let revoked = sqlx::query("UPDATE oauth_grants SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL")
             .bind(id)

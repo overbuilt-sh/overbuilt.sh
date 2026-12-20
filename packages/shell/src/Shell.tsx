@@ -9,6 +9,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   LogOutIcon,
+  OverbuiltWordmark,
   MenuIcon,
   MonitorIcon,
   MoonIcon,
@@ -88,8 +89,7 @@ function AuthLayout({ app, name, children }: { app: AppId; name: string; childre
       <SkipLink />
       <header className="shell-auth-header">
         <Link to="/" className="shell-brand" aria-label={`Overbuilt ${name} home`}>
-          <Logo />
-          <span>Overbuilt</span>
+          <OverbuiltWordmark className="shell-auth-wordmark" title="Overbuilt" />
         </Link>
         <ThemeToggle />
       </header>

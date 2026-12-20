@@ -161,7 +161,7 @@ function ProjectChoice({ scope, onChange }: { scope: ProjectScope; onChange: (sc
   return (
     <section aria-labelledby="consent-projects">
       <h2 id="consent-projects" className="consent-heading">
-        In
+        Where
       </h2>
       <div className="consent-scope" role="radiogroup" aria-labelledby="consent-projects">
         <label className="consent-scope-option">

@@ -1,0 +1,8 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512' role='img' aria-label='Overbuilt offset'>
+<rect width='512' height='512' fill='#101010'/>
+<g fill='#fafafa'>
+<path transform='rotate(0 256 256)' d='M290 104H166L104 166V194H172L194 172H290Z'/>
+<path transform='rotate(90 256 256)' d='M290 104H166L104 166V194H172L194 172H290Z'/>
+<path transform='rotate(180 256 256)' d='M290 104H166L104 166V194H172L194 172H290Z'/>
+<path transform='rotate(270 256 256)' d='M290 104H166L104 166V194H172L194 172H290Z'/>
+</g></svg>

@@ -123,6 +123,29 @@ impl Client {
     }
 }
 
+impl Client {
+    /// Whether `other` is this same app registered again. MCP clients register
+    /// anew each time they connect, often on a different loopback port, so the
+    /// same name sending people to the same places counts as the same app.
+    pub fn same_app_as(&self, other: &Client) -> bool {
+        let places = |client: &Client| {
+            let mut places: Vec<String> = client.redirect_uris.iter().map(|uri| without_loopback_port(uri)).collect();
+            places.sort();
+            places.dedup();
+            places
+        };
+        self.id == other.id || (self.name == other.name && places(self) == places(other))
+    }
+}
+
+/// `uri` with a loopback host's port dropped.
+fn without_loopback_port(uri: &str) -> String {
+    match split_uri(uri) {
+        Some(("http", authority, rest)) if is_loopback(authority) => format!("http://{}{rest}", host_without_port(authority)),
+        _ => uri.to_owned(),
+    }
+}
+
 const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
 
 /// The scheme, host (with port) and the rest of an absolute URI.
@@ -427,6 +450,17 @@ mod tests {
         assert!(!client.accepts_redirect("http://localhost:3000/callback"));
         assert!(client.accepts_redirect("https://app.example.com/cb"));
         assert!(!client.accepts_redirect("https://app.example.com:8443/cb"));
+    }
+
+    #[test]
+    fn an_app_registered_again_is_the_same_app() {
+        let first = client(&["http://127.0.0.1:3000/callback"]);
+        let again = Client::register(Some("Test"), &uris(&["http://127.0.0.1:51234/callback"]), None, Utc::now()).unwrap();
+        let other_name = Client::register(Some("Other"), &uris(&["http://127.0.0.1:3000/callback"]), None, Utc::now()).unwrap();
+        let other_place = Client::register(Some("Test"), &uris(&["https://test.example/cb"]), None, Utc::now()).unwrap();
+        assert!(first.same_app_as(&again));
+        assert!(!first.same_app_as(&other_name));
+        assert!(!first.same_app_as(&other_place));
     }
 
     #[test]

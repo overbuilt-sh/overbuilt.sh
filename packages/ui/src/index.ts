@@ -1,5 +1,6 @@
 export { cx } from "./cx";
 export * from "./icons";
+export * from "./brand";
 export * from "./theme";
 export * from "./components/button";
 export * from "./components/form";

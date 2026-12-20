@@ -142,7 +142,10 @@ export function resourceSummary(policies: Policy[] | undefined): string {
   const isAll = (p: Policy) => (p.resources ?? []).includes(ALL_RESOURCES);
   const specific = new Set(list.filter((p) => !isAll(p)).flatMap((p) => p.resources ?? []));
   const n = specific.size;
-  const count = `${n} ${n === 1 ? "resource" : "resources"}`;
+  // Name the kind when every resource is a project, the common case.
+  const projects = n > 0 && [...specific].every((r) => r.startsWith("tasks.project:"));
+  const noun = projects ? "project" : "resource";
+  const count = `${n} ${noun}${n === 1 ? "" : "s"}`;
   if (list.length > 0 && list.every(isAll)) return "All resources";
   if (list.some(isAll)) return `All resources or ${count}, by policy`;
   return count;
