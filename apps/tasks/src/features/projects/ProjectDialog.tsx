@@ -1,0 +1,90 @@
+import { errorMessage, navigate } from "@overbuilt/runtime";
+import { Button, CheckIcon, Dialog, Field, Input, Textarea } from "@overbuilt/ui";
+import { useEffect, useState, type FormEvent } from "react";
+import { projectsApi } from "../../api";
+import { COLORS, project as toProject, type Project, type ProjectColor } from "../../lib/model";
+import { useTasksMutation } from "../../lib/queries";
+
+/** Creates a project, or edits one's name, description and color. */
+export function ProjectDialog({ open, onOpenChange, project }: { open: boolean; onOpenChange: (open: boolean) => void; project?: Project }) {
+  const editing = Boolean(project);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [color, setColor] = useState<ProjectColor>("blue");
+  const [error, setError] = useState<string | undefined>();
+  const [formError, setFormError] = useState<string | undefined>();
+
+  useEffect(() => {
+    if (!open) return;
+    setName(project?.name ?? "");
+    setDescription(project?.description ?? "");
+    setColor(project?.color ?? COLORS[(Math.random() * (COLORS.length - 1) + 1) | 0]!);
+    setError(undefined);
+    setFormError(undefined);
+  }, [open, project]);
+
+  const save = useTasksMutation(
+    async () => {
+      const fields = { name: name.trim(), description: description.trim(), color };
+      const res = project ? await projectsApi.updateProject({ id: project.id, ...fields }) : await projectsApi.createProject(fields);
+      return toProject(res);
+    },
+    {
+      onSuccess: (saved) => {
+        onOpenChange(false);
+        if (!editing) navigate(`/projects/${saved.id}`);
+      },
+      onError: (e) => setFormError(errorMessage(e)),
+    },
+  );
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return setError("Give the project a name.");
+    if (name.trim().length > 80) return setError("Use at most 80 characters.");
+    setError(undefined);
+    save.mutate();
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => !save.isPending && onOpenChange(o)}
+      title={editing ? "Edit project" : "New project"}
+      description={editing ? undefined : "A list of tasks you can keep to yourself or share with others."}
+    >
+      <form onSubmit={submit} noValidate className="proj-form" id="project-form">
+        <Field label="Name" error={error} required>
+          <Input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} autoFocus placeholder="e.g. Website relaunch" />
+        </Field>
+        <Field label="Description" optional>
+          <Textarea value={description} onChange={(e) => setDescription(e.currentTarget.value)} maxLength={2000} rows={3} placeholder="What's this project about?" />
+        </Field>
+        <fieldset className="proj-colors">
+          <legend className="ob-label">Color</legend>
+          <div className="proj-swatches">
+            {COLORS.map((c) => (
+              <label key={c} className="proj-swatch" data-color={c} title={c}>
+                <input type="radio" name="color" value={c} checked={color === c} onChange={() => setColor(c)} aria-label={c} />
+                <CheckIcon />
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {formError ? (
+          <p className="tk-form-error" role="alert">
+            {formError}
+          </p>
+        ) : null}
+        <div className="proj-form-actions">
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={save.isPending}>
+            Cancel
+          </Button>
+          <Button type="submit" loading={save.isPending}>
+            {editing ? "Save changes" : "Create project"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

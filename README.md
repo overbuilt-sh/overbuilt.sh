@@ -10,6 +10,7 @@ Small, deliberately overbuilt projects, in one repository.
 | App | Where | What |
 | --- | --- | --- |
 | [`accounts`](apps/accounts) | accounts.overbuilt.sh (dev: `localhost:5173`) | Sign-in, profile, sessions, API tokens, app launcher |
+| [`tasks`](apps/tasks) | tasks.overbuilt.sh (dev: `localhost:5174`) | Projects, tasks, sharing, comments, reminders, and what needs your attention |
 
 ## Layout
 
@@ -22,6 +23,7 @@ crates/contracts          the onekit-generated Rust, included from gen/ (not com
 templates/service/        what `make new-service` copies
 packages/ui               @overbuilt/ui: design tokens, base styles, icons and React primitives
 packages/runtime          @overbuilt/runtime: features, router, data hooks, session, schema-driven UI
+packages/shell            @overbuilt/shell: the chrome every app shares (nav, app switcher, user menu)
 apps/<app>/               frontends (Vite + React), each a list of features
 ```
 
@@ -37,10 +39,13 @@ make dev SERVICE=tasks
 Frontends:
 
 ```bash
-make dev SERVICE=identity     # the API the accounts app talks to, on :7100
-make web-dev APP=accounts     # http://localhost:5173, proxying /identity to :7100
+make api                      # every service in one process on :7080
+make web-dev APP=accounts     # http://localhost:5173
+make web-dev APP=tasks        # http://localhost:5174
 make web-check                # typecheck, test and build every frontend package
 ```
+
+Both apps proxy the APIs (`/identity`, `/tasks/v1`, `/.well-known`) to `:7080`; set `API_PROXY=http://localhost:7100` to use another server. The session cookie is host-only on localhost, so signing in on :5173 signs you in on :5174 too.
 
 Without a Resend key in `.env`, identity prints emails (sign-in codes and links) to its log.
 
