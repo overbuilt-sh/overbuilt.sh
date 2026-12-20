@@ -36,7 +36,7 @@ pub fn router(app: Arc<App>) -> axum::Router {
 }
 
 async fn sign_in_with_password(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
-    let request = match auth::json_body::<PasswordSignIn>(&body, PasswordSignIn::validate) {
+    let request = match auth::json_body::<PasswordSignIn>(&headers, &body, PasswordSignIn::validate) {
         Ok(request) => request,
         Err(response) => return response,
     };
@@ -48,7 +48,7 @@ async fn sign_in_with_password(State(app): State<Arc<App>>, headers: HeaderMap, 
 }
 
 async fn sign_in_with_email_code(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
-    let request = match auth::json_body::<EmailCodeSignIn>(&body, EmailCodeSignIn::validate) {
+    let request = match auth::json_body::<EmailCodeSignIn>(&headers, &body, EmailCodeSignIn::validate) {
         Ok(request) => request,
         Err(response) => return response,
     };

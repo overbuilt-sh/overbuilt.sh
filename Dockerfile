@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-# One image per service: docker build --build-arg SERVICE=tasks .
+# One image per service (docker build --build-arg SERVICE=tasks .), or the whole
+# platform in one (SERVICE=api: every service, as api.overbuilt.sh runs them).
 # The image runs `serve`; run `<service> migrate` as the deploy's pre-start step.
 
 # Generate the contracts. Only the root toolchain is installed, so frontends in

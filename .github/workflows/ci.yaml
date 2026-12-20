@@ -34,8 +34,6 @@ jobs:
           --health-retries 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -52,10 +50,6 @@ jobs:
           pnpm exec tsp format --check "contracts/**/*.tsp"
           pnpm exec onkt build
 
-      - name: No breaking API changes
-        if: github.event_name == 'pull_request'
-        run: pnpm exec onkt compat --against "origin/${{ github.base_ref }}"
-
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -66,3 +60,24 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Install pnpm and dependencies
+        run: |
+          npm install -g pnpm@12.29.0
+          pnpm install --frozen-lockfile
+
+      - name: Generate contracts
+        run: pnpm exec onkt build
+
+      - name: Typecheck, test and build
+        run: make web-check

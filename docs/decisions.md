@@ -26,7 +26,7 @@ just another client of the same operations, not a separate model.
   limited to specific projects, with an optional expiry. MCP clients that use
   OAuth get the same scopes through a consent screen.
 
-## Identity (accounts.overbuilt.sh)
+## Identity (sso.overbuilt.sh)
 
 One account for every Overbuilt app, in its own `identity` service.
 
@@ -38,8 +38,9 @@ One account for every Overbuilt app, in its own `identity` service.
   store passwords or sessions themselves.
 - **Sessions:** opaque tokens in an HttpOnly `ob_session` cookie on
   `.overbuilt.sh`, 30 days sliding. Frontends proxy their APIs same-origin.
-  Services check credentials with `POST /identity/v1/introspect` (cached briefly)
-  rather than self-contained JWTs, so revoking takes effect at once.
+  Services check credentials with `POST /identity/v1/introspect` (cached for 5
+  seconds) rather than self-contained JWTs, so revoking a session, token or
+  connected app takes effect within seconds.
 - **Emailed codes:** signing in with an emailed code creates the account if the
   address has none, so there's no separate passwordless sign-up.
 
@@ -53,6 +54,15 @@ One account for every Overbuilt app, in its own `identity` service.
 - **No UI library.** Our own primitives and theme in `packages/ui`, visually close
   to shadcn (neutral palette, subtle borders, light and dark via CSS variables),
   with accessibility built in.
+- **Static sites on Cloudflare Pages, APIs on one origin.** Each app
+  (sso.overbuilt.sh, tasks.overbuilt.sh, ...) is a plain SPA build; every
+  service is served from `https://api.overbuilt.sh/<service>/v1`. Calls are
+  cross-origin but same-site: the session cookie is on `.overbuilt.sh` with
+  `SameSite=Lax`, clients send `credentials: "include"`, and the API answers
+  credentialed CORS for `*.overbuilt.sh`. The API origin is `VITE_API_URL` at
+  build time; unset, it's same-origin through the Vite dev proxy.
+- **Our own router and data hooks**, small enough to read in one sitting, rather
+  than react-router and TanStack Query.
 
 ## Backend
 
@@ -62,6 +72,29 @@ One account for every Overbuilt app, in its own `identity` service.
 - **Contracts in TypeSpec with onekit.** Generated code is never committed.
 - **One binary and image per service**, sharing `crates/kit`. One Postgres, with a
   database and role per service.
+
+## Tasks
+
+- **A normal multi-user task app**, with an MCP server; not built around agents.
+  Anyone can sign up.
+- **Fixed statuses:** `todo`, `in_progress`, `waiting`, `done`, `cancelled`. No
+  custom workflows.
+- **Reminders** arrive both in the app and by email.
+- **Invitations** can go to any email address; whoever signs in with it can accept.
+- **Inbox:** each person has a private inbox project, where tasks go by default.
+- **Subtasks** are one level deep.
+- **MCP clients** connect with OAuth. Their tokens are API tokens with the same
+  Cloudflare-style policies, chosen on a consent page.
+
+## Testing services together
+
+A service's API tests may run another service in-process (tasks' tests run
+identity) through a dev-dependency. Each gets its own test database. Production
+code still never depends on another service; they talk over HTTP.
+
+Each test app and its pool run on a runtime of their own. That lets teardown close
+connections cleanly instead of leaving a handshake half-done, which would make
+`DROP DATABASE` wait out Postgres's one-minute authentication timeout.
 
 ## Hosting (later)
 

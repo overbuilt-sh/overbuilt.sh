@@ -1,0 +1,552 @@
+//! A Model Context Protocol server over the Streamable HTTP transport, stateless:
+//! every `POST /tasks/v1/mcp` carries one JSON-RPC message and gets a JSON
+//! answer. Tools call the same use cases as the HTTP API, as the person whose
+//! token it is, within that token's policies.
+//!
+//! Without a credential it answers 401 with a `WWW-Authenticate` header naming
+//! the protected-resource metadata, which tells clients where to get a token
+//! (identity's OAuth server).
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use kit::Environment;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use crate::App;
+use crate::contexts::comments::comment_dto;
+use crate::contexts::projects::project_dtos;
+use crate::contexts::tasks::application::{Link, TaskChanges};
+use crate::contexts::tasks::{ListFilters, list, new_task, task_dtos, task_id};
+use crate::http::{id, parse_date, parse_timestamp};
+use crate::kernel::{Actor, Error, ProjectId, UserId};
+
+const PATH: &str = "/tasks/v1/mcp";
+const METADATA_PATH: &str = "/.well-known/oauth-protected-resource/tasks/v1/mcp";
+const PROTOCOL_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
+
+/// Permissions a token for the MCP server is asked for by default.
+const SCOPES: [&str; 6] = [
+    "tasks.projects.read",
+    "tasks.projects.edit",
+    "tasks.tasks.read",
+    "tasks.tasks.edit",
+    "tasks.comments.read",
+    "tasks.comments.edit",
+];
+
+struct Mcp {
+    app: Arc<App>,
+    /// Where this server is, as clients reach it.
+    resource: String,
+    /// The OAuth authorization server: identity.
+    issuer: String,
+}
+
+pub fn router(app: Arc<App>, config: &kit::Config) -> anyhow::Result<axum::Router> {
+    let local = config.environment == Environment::Local;
+    let api_url = match config.setting("API_URL") {
+        Some(url) => url,
+        None if local => "http://localhost:7101".into(),
+        None => anyhow::bail!("API_URL (where clients reach the API, e.g. https://api.overbuilt.sh) is required"),
+    };
+    let issuer = config.setting("OAUTH_ISSUER").unwrap_or_else(|| {
+        if local && config.setting("API_URL").is_none() {
+            "http://localhost:7100".into()
+        } else {
+            api_url.clone()
+        }
+    });
+    let mcp = Arc::new(Mcp {
+        app,
+        resource: format!("{}{PATH}", api_url.trim_end_matches('/')),
+        issuer: issuer.trim_end_matches('/').to_owned(),
+    });
+    Ok(axum::Router::new()
+        .route(PATH, get(no_stream).post(handle).delete(no_session))
+        .route(METADATA_PATH, get(metadata))
+        .with_state(mcp))
+}
+
+/// RFC 9728 protected-resource metadata.
+async fn metadata(State(mcp): State<Arc<Mcp>>) -> Json<Value> {
+    Json(json!({
+        "resource": mcp.resource,
+        "authorization_servers": [mcp.issuer],
+        "scopes_supported": SCOPES,
+        "bearer_methods_supported": ["header"],
+        "resource_name": "Overbuilt Tasks",
+    }))
+}
+
+/// This server never streams; clients fall back to plain POSTs.
+async fn no_stream() -> StatusCode {
+    StatusCode::METHOD_NOT_ALLOWED
+}
+
+/// There are no sessions to end.
+async fn no_session() -> StatusCode {
+    StatusCode::METHOD_NOT_ALLOWED
+}
+
+#[derive(Deserialize)]
+struct Message {
+    #[serde(default)]
+    id: Option<Value>,
+    method: Option<String>,
+    #[serde(default)]
+    params: Value,
+}
+
+fn rpc_result(id: Value, result: Value) -> Response {
+    Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response()
+}
+
+fn rpc_error(id: Value, code: i64, message: impl Into<String>) -> Response {
+    Json(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message.into() } })).into_response()
+}
+
+const PARSE_ERROR: i64 = -32700;
+const INVALID_REQUEST: i64 = -32600;
+const METHOD_NOT_FOUND: i64 = -32601;
+const INVALID_PARAMS: i64 = -32602;
+const INTERNAL_ERROR: i64 = -32603;
+
+async fn handle(State(mcp): State<Arc<Mcp>>, headers: HeaderMap, body: Bytes) -> Response {
+    let actor = match mcp.app.actor(&headers).await {
+        Ok(actor) => actor,
+        Err(Error::Unauthenticated) => return mcp.unauthorized(),
+        Err(error) => return rpc_error(Value::Null, INTERNAL_ERROR, crate::http::log_internal(error)),
+    };
+    let message: Message = match serde_json::from_slice(&body) {
+        Ok(message) => message,
+        Err(error) => return rpc_error(Value::Null, PARSE_ERROR, format!("not a JSON-RPC message: {error}")),
+    };
+    let Some(method) = message.method else {
+        // A response or something else for us to accept and ignore.
+        return StatusCode::ACCEPTED.into_response();
+    };
+    let Some(id) = message.id else {
+        // Notifications (e.g. notifications/initialized) need no answer.
+        return StatusCode::ACCEPTED.into_response();
+    };
+    match method.as_str() {
+        "initialize" => rpc_result(id, initialize(&message.params)),
+        "ping" => rpc_result(id, json!({})),
+        "tools/list" => rpc_result(id, json!({ "tools": tools() })),
+        "tools/call" => {
+            let Some(name) = message.params.get("name").and_then(Value::as_str) else {
+                return rpc_error(id, INVALID_PARAMS, "tools/call needs a tool name");
+            };
+            let arguments = message.params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            match mcp.call(&actor, name, arguments).await {
+                Ok(result) => rpc_result(id, tool_result(&result, false)),
+                Err(ToolError::UnknownTool) => rpc_error(id, INVALID_PARAMS, format!("there's no tool called {name}")),
+                Err(ToolError::Arguments(message)) => rpc_error(id, INVALID_PARAMS, message),
+                Err(ToolError::Failed(Error::Internal(cause))) => rpc_error(id, INTERNAL_ERROR, crate::http::log_internal(cause)),
+                // What the model can act on (not found, not allowed, invalid) is a tool result.
+                Err(ToolError::Failed(error)) => rpc_result(id, tool_result(&json!({ "error": error.to_string() }), true)),
+            }
+        }
+        "resources/list" => rpc_result(id, json!({ "resources": [] })),
+        "prompts/list" => rpc_result(id, json!({ "prompts": [] })),
+        _ if method.is_empty() => rpc_error(id, INVALID_REQUEST, "missing method"),
+        _ => rpc_error(id, METHOD_NOT_FOUND, format!("no method {method}")),
+    }
+}
+
+impl Mcp {
+    fn unauthorized(&self) -> Response {
+        let base = self.resource.trim_end_matches(PATH);
+        let challenge = format!(r#"Bearer resource_metadata="{base}{METADATA_PATH}", scope="{}""#, SCOPES.join(" "));
+        let mut response = (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "message": "sign in first: send an Overbuilt API or OAuth token as a bearer token" })),
+        )
+            .into_response();
+        if let Ok(value) = HeaderValue::from_str(&challenge) {
+            response.headers_mut().insert(header::WWW_AUTHENTICATE, value);
+        }
+        response
+    }
+}
+
+fn initialize(params: &Value) -> Value {
+    let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or_default();
+    let version = PROTOCOL_VERSIONS
+        .into_iter()
+        .find(|version| *version == asked)
+        .unwrap_or(PROTOCOL_VERSIONS[0]);
+    json!({
+        "protocolVersion": version,
+        "capabilities": { "tools": { "listChanged": false } },
+        "serverInfo": { "name": "overbuilt-tasks", "title": "Overbuilt Tasks", "version": env!("CARGO_PKG_VERSION") },
+        "instructions": "Overbuilt Tasks: the user's projects and tasks. Start with what_needs_attention or list_projects. \
+            Tasks without a project go to the user's inbox. Statuses: todo, in_progress, waiting, done, cancelled. \
+            Priorities: none, low, medium, high, urgent. Dates are YYYY-MM-DD; times are RFC 3339 in UTC.",
+    })
+}
+
+fn tool_result(value: &Value, is_error: bool) -> Value {
+    let text = serde_json::to_string_pretty(value).unwrap_or_default();
+    let mut result = json!({ "content": [{ "type": "text", "text": text }], "isError": is_error });
+    if value.is_object() {
+        result["structuredContent"] = value.clone();
+    }
+    result
+}
+
+enum ToolError {
+    UnknownTool,
+    Arguments(String),
+    Failed(Error),
+}
+
+impl From<Error> for ToolError {
+    fn from(error: Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
+fn args<T: DeserializeOwned>(arguments: Value) -> Result<T, ToolError> {
+    serde_json::from_value(arguments).map_err(|error| ToolError::Arguments(format!("invalid arguments: {error}")))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListProjectsArgs {
+    #[serde(default)]
+    include_archived: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateProjectArgs {
+    name: String,
+    description: Option<String>,
+    color: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct ListTasksArgs {
+    project_id: Option<String>,
+    parent_id: Option<String>,
+    status: Option<String>,
+    tag: Option<String>,
+    assignee: Option<String>,
+    query: Option<String>,
+    due_before: Option<String>,
+    limit: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskArgs {
+    task_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinkArgs {
+    url: String,
+    title: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateTaskArgs {
+    title: String,
+    project_id: Option<String>,
+    parent_id: Option<String>,
+    notes: Option<String>,
+    status: Option<String>,
+    priority: Option<String>,
+    due_date: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    links: Vec<LinkArgs>,
+    assignee_id: Option<String>,
+    reminder_at: Option<String>,
+}
+
+/// `Some(None)` when the field is present and null, to clear it.
+fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateTaskArgs {
+    task_id: String,
+    title: Option<String>,
+    notes: Option<String>,
+    status: Option<String>,
+    priority: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    due_date: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    assignee_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    reminder_at: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    snoozed_until: Option<Option<String>>,
+    project_id: Option<String>,
+    tags: Option<Vec<String>>,
+    links: Option<Vec<LinkArgs>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CommentArgs {
+    task_id: String,
+    body: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct AttentionArgs {
+    today: Option<String>,
+}
+
+fn links(links: Vec<LinkArgs>) -> Result<Vec<Link>, Error> {
+    links.into_iter().map(|link| Link::new(&link.url, link.title.as_deref())).collect()
+}
+
+fn to_json<T: serde::Serialize>(value: &T) -> Value {
+    serde_json::to_value(value).unwrap_or(Value::Null)
+}
+
+impl Mcp {
+    async fn call(&self, actor: &Actor, name: &str, arguments: Value) -> Result<Value, ToolError> {
+        let app = &*self.app;
+        let arguments = if arguments.is_null() { json!({}) } else { arguments };
+        Ok(match name {
+            "whoami" => json!({ "user_id": actor.user.to_string(), "display_name": actor.display_name, "email": actor.email }),
+            "list_projects" => {
+                let ListProjectsArgs { include_archived } = args(arguments)?;
+                let views = app.projects.list(actor, include_archived).await?;
+                json!({ "projects": to_json(&project_dtos(app, &views).await?) })
+            }
+            "create_project" => {
+                let CreateProjectArgs { name, description, color } = args(arguments)?;
+                let view = app
+                    .projects
+                    .create(actor, &name, description.as_deref().unwrap_or_default(), color.as_deref())
+                    .await?;
+                to_json(&project_dtos(app, &[view]).await?.remove(0))
+            }
+            "list_tasks" => {
+                let a: ListTasksArgs = args(arguments)?;
+                let filters = ListFilters {
+                    project: a.project_id,
+                    parent: a.parent_id,
+                    status: a.status,
+                    tag: a.tag,
+                    assignee: a.assignee,
+                    text: a.query,
+                    due_before: a.due_before,
+                    limit: a.limit,
+                };
+                let views = list(app, actor, filters).await?;
+                json!({ "tasks": to_json(&task_dtos(app, &views).await?) })
+            }
+            "get_task" => {
+                let TaskArgs { task_id: raw } = args(arguments)?;
+                let detail = app.tasks.detail(actor, task_id(&raw)?).await?;
+                let mut result = json!({
+                    "task": to_json(&task_dtos(app, std::slice::from_ref(&detail.view)).await?.remove(0)),
+                    "subtasks": to_json(&task_dtos(app, &detail.subtasks).await?),
+                    "project": { "id": detail.project.project.id.to_string(), "name": detail.project.project.name },
+                });
+                // Comments, if the token may read them.
+                if let Ok(comments) = app.comments.list(actor, detail.view.task.id).await {
+                    let people = app.people.many(comments.iter().map(|comment| comment.author)).await?;
+                    result["comments"] = to_json(
+                        &comments
+                            .iter()
+                            .map(|comment| comment_dto(comment, &people[&comment.author]))
+                            .collect::<Vec<_>>(),
+                    );
+                }
+                result
+            }
+            "create_task" => {
+                let a: CreateTaskArgs = args(arguments)?;
+                let new = new_task(
+                    a.project_id,
+                    a.parent_id,
+                    a.title,
+                    a.notes,
+                    a.status,
+                    a.priority,
+                    a.due_date,
+                    a.tags,
+                    links(a.links)?,
+                    a.assignee_id,
+                    a.reminder_at,
+                )?;
+                let view = app.tasks.create(actor, new).await?;
+                to_json(&task_dtos(app, &[view]).await?.remove(0))
+            }
+            "update_task" => {
+                let a: UpdateTaskArgs = args(arguments)?;
+                let id_ = task_id(&a.task_id)?;
+                let changes = TaskChanges {
+                    title: a.title,
+                    notes: a.notes,
+                    status: a.status,
+                    priority: a.priority,
+                    due_date: a
+                        .due_date
+                        .map(|due| due.as_deref().map(|raw| parse_date(raw, "due_date")).transpose())
+                        .transpose()?,
+                    assignee: a
+                        .assignee_id
+                        .map(|user| user.as_deref().map(|raw| id(raw, UserId::parse, "assignee")).transpose())
+                        .transpose()?,
+                    reminder_at: a
+                        .reminder_at
+                        .map(|at| at.as_deref().map(|raw| parse_timestamp(raw, "reminder_at")).transpose())
+                        .transpose()?,
+                    snoozed_until: a
+                        .snoozed_until
+                        .map(|at| at.as_deref().map(|raw| parse_timestamp(raw, "snoozed_until")).transpose())
+                        .transpose()?,
+                    project: a
+                        .project_id
+                        .as_deref()
+                        .map(|raw| id(raw, ProjectId::parse, "project"))
+                        .transpose()?,
+                    position: None,
+                };
+                let mut view = app.tasks.update(actor, id_, changes).await?;
+                if let Some(tags) = a.tags {
+                    view = app.tasks.set_tags(actor, id_, &tags).await?;
+                }
+                if let Some(new_links) = a.links {
+                    view = app.tasks.set_links(actor, id_, links(new_links)?).await?;
+                }
+                to_json(&task_dtos(app, &[view]).await?.remove(0))
+            }
+            "complete_task" => {
+                let TaskArgs { task_id: raw } = args(arguments)?;
+                let changes = TaskChanges {
+                    status: Some("done".into()),
+                    ..TaskChanges::default()
+                };
+                let view = app.tasks.update(actor, task_id(&raw)?, changes).await?;
+                to_json(&task_dtos(app, &[view]).await?.remove(0))
+            }
+            "delete_task" => {
+                let TaskArgs { task_id: raw } = args(arguments)?;
+                app.tasks.delete(actor, task_id(&raw)?).await?;
+                json!({ "deleted": true })
+            }
+            "add_comment" => {
+                let CommentArgs { task_id: raw, body } = args(arguments)?;
+                let comment = app.comments.add(actor, task_id(&raw)?, &body).await?;
+                to_json(&comment_dto(&comment, &app.people.one(actor.user).await?))
+            }
+            "list_tags" => {
+                let tags = app.tasks.tags(actor).await?;
+                json!({ "tags": tags.into_iter().map(|(name, open_count)| json!({ "name": name, "open_count": open_count })).collect::<Vec<_>>() })
+            }
+            "what_needs_attention" => {
+                let AttentionArgs { today } = args(arguments)?;
+                let today = today.as_deref().map(|raw| parse_date(raw, "today")).transpose()?;
+                let attention = app.home.attention(actor, today).await?;
+                let views: Vec<_> = attention.items.iter().map(|(view, _)| view.clone()).collect();
+                let tasks = task_dtos(app, &views).await?;
+                let items: Vec<Value> = tasks
+                    .into_iter()
+                    .zip(&attention.items)
+                    .map(|(task, (_, reasons))| json!({ "task": to_json(&task), "reasons": reasons.iter().map(|reason| reason.as_str()).collect::<Vec<_>>() }))
+                    .collect();
+                json!({
+                    "items": items,
+                    "pending_invitations": attention.invitations.len(),
+                    "unread_notifications": attention.unread_notifications,
+                })
+            }
+            _ => return Err(ToolError::UnknownTool),
+        })
+    }
+}
+
+/// The tools, with JSON Schemas for their arguments.
+fn tools() -> Value {
+    let id = |what: &str| json!({ "type": "string", "description": format!("The {what}'s id.") });
+    let status = json!({ "type": "string", "enum": ["todo", "in_progress", "waiting", "done", "cancelled"] });
+    let priority = json!({ "type": "string", "enum": ["none", "low", "medium", "high", "urgent"] });
+    let date = |description: &str| json!({ "type": "string", "format": "date", "description": description });
+    let time = |description: &str| json!({ "type": "string", "format": "date-time", "description": description });
+    let nullable = |schema: Value| json!({ "anyOf": [schema, { "type": "null" }] });
+    let tags = json!({ "type": "array", "items": { "type": "string" }, "maxItems": 20, "description": "Lower-case words; letters, digits, - and _." });
+    let links = json!({
+        "type": "array", "maxItems": 20,
+        "items": { "type": "object", "properties": { "url": { "type": "string" }, "title": { "type": "string" } }, "required": ["url"] },
+    });
+    let read = json!({ "readOnlyHint": true, "openWorldHint": false });
+    let write = json!({ "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false });
+    let object = |properties: Value, required: &[&str]| json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false });
+    json!([
+        { "name": "whoami", "title": "Who am I", "description": "The signed-in person's name, email and id.",
+          "inputSchema": object(json!({}), &[]), "annotations": read },
+        { "name": "what_needs_attention", "title": "What needs attention",
+          "description": "The user's open tasks that need attention now (overdue, due today or soon, reminded, newly assigned, commented on, urgent), most pressing first, with the reasons.",
+          "inputSchema": object(json!({ "today": date("The user's local date, so \"today\" is theirs.") }), &[]), "annotations": read },
+        { "name": "list_projects", "title": "List projects", "description": "The user's projects, inbox first, with open task counts.",
+          "inputSchema": object(json!({ "include_archived": { "type": "boolean" } }), &[]), "annotations": read },
+        { "name": "create_project", "title": "Create a project", "description": "Creates a project owned by the user.",
+          "inputSchema": object(json!({
+              "name": { "type": "string", "maxLength": 80 }, "description": { "type": "string" },
+              "color": { "type": "string", "enum": ["gray", "red", "orange", "amber", "green", "teal", "blue", "indigo", "violet", "pink"] },
+          }), &["name"]), "annotations": write },
+        { "name": "list_tasks", "title": "List tasks",
+          "description": "Tasks the user can see. Without a project, across all projects, most urgent first. Open tasks only unless status says otherwise (\"all\", or comma-separated statuses).",
+          "inputSchema": object(json!({
+              "project_id": id("project"), "parent_id": { "type": "string", "description": "List this task's subtasks." },
+              "status": { "type": "string" }, "tag": { "type": "string" },
+              "assignee": { "type": "string", "description": "\"me\" or a user id." },
+              "query": { "type": "string", "description": "Words to find in titles and notes." },
+              "due_before": date("Due on or before this date."), "limit": { "type": "integer", "minimum": 1, "maximum": 500 },
+          }), &[]), "annotations": read },
+        { "name": "get_task", "title": "Get a task", "description": "A task with its subtasks, project and comments.",
+          "inputSchema": object(json!({ "task_id": id("task") }), &["task_id"]), "annotations": read },
+        { "name": "create_task", "title": "Create a task", "description": "Creates a task, in the user's inbox unless a project or parent task is given.",
+          "inputSchema": object(json!({
+              "title": { "type": "string", "maxLength": 500 }, "project_id": id("project"),
+              "parent_id": { "type": "string", "description": "Make it a subtask of this task." },
+              "notes": { "type": "string", "description": "Markdown." }, "status": status, "priority": priority,
+              "due_date": date("When it's due."), "tags": tags, "links": links,
+              "assignee_id": { "type": "string", "description": "A member of the project." },
+              "reminder_at": time("When to remind the task's owner."),
+          }), &["title"]), "annotations": write },
+        { "name": "update_task", "title": "Update a task",
+          "description": "Changes a task. Fields left out stay; null clears due_date, assignee_id, reminder_at or snoozed_until. tags and links replace the lists.",
+          "inputSchema": object(json!({
+              "task_id": id("task"), "title": { "type": "string" }, "notes": { "type": "string" }, "status": status, "priority": priority,
+              "due_date": nullable(date("When it's due.")), "assignee_id": nullable(json!({ "type": "string" })),
+              "reminder_at": nullable(time("When to remind.")), "snoozed_until": nullable(time("Hide it from attention until then.")),
+              "project_id": id("project to move it to"), "tags": tags, "links": links,
+          }), &["task_id"]), "annotations": write },
+        { "name": "complete_task", "title": "Complete a task", "description": "Marks a task done.",
+          "inputSchema": object(json!({ "task_id": id("task") }), &["task_id"]), "annotations": write },
+        { "name": "delete_task", "title": "Delete a task", "description": "Deletes a task and its subtasks for good.",
+          "inputSchema": object(json!({ "task_id": id("task") }), &["task_id"]),
+          "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
+        { "name": "add_comment", "title": "Comment on a task", "description": "Adds a comment (Markdown) as the user. People involved in the task are notified.",
+          "inputSchema": object(json!({ "task_id": id("task"), "body": { "type": "string", "maxLength": 10000 } }), &["task_id", "body"]), "annotations": write },
+        { "name": "list_tags", "title": "List tags", "description": "Tags in use, with how many open tasks have each.",
+          "inputSchema": object(json!({}), &[]), "annotations": read },
+    ])
+}

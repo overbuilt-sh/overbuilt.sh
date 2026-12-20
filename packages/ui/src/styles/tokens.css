@@ -1,0 +1,218 @@
+/*
+ * Design tokens. Every color, radius, shadow and duration the primitives use
+ * comes from here, so a theme is a single block of custom properties.
+ *
+ * Dark mode follows the operating system unless <html data-theme="light|dark">
+ * pins it; useTheme() in this package sets that attribute.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Neutral zinc scale */
+  --zinc-50: #fafafa;
+  --zinc-100: #f4f4f5;
+  --zinc-200: #e4e4e7;
+  --zinc-300: #d4d4d8;
+  --zinc-400: #a1a1aa;
+  --zinc-500: #71717a;
+  --zinc-600: #52525b;
+  --zinc-700: #3f3f46;
+  --zinc-800: #27272a;
+  --zinc-850: #1f1f23;
+  --zinc-900: #18181b;
+  --zinc-950: #09090b;
+
+  /* Surfaces and text */
+  --background: #ffffff;
+  --foreground: var(--zinc-950);
+  --card: #ffffff;
+  --card-foreground: var(--zinc-950);
+  --popover: #ffffff;
+  --popover-foreground: var(--zinc-950);
+  --muted: var(--zinc-100);
+  --muted-foreground: var(--zinc-500);
+  --subtle: var(--zinc-50);
+
+  /* Actions */
+  --primary: var(--zinc-900);
+  --primary-hover: #2e2e33;
+  --primary-foreground: var(--zinc-50);
+  --secondary: var(--zinc-100);
+  --secondary-hover: #e9e9ec;
+  --secondary-foreground: var(--zinc-900);
+  --accent: var(--zinc-100);
+  --accent-foreground: var(--zinc-900);
+
+  /* Lines */
+  --border: var(--zinc-200);
+  --border-strong: var(--zinc-300);
+  --input: var(--zinc-200);
+  --input-background: var(--background);
+  --ring: var(--zinc-400);
+  --ring-offset: var(--background);
+
+  /* Status */
+  --destructive: #dc2626;
+  --destructive-hover: #c21f1f;
+  --destructive-foreground: #ffffff;
+  --destructive-soft: #fef2f2;
+  --destructive-soft-border: #fecaca;
+  --destructive-text: #b91c1c;
+  --success: #16a34a;
+  --success-soft: #f0fdf4;
+  --success-soft-border: #bbf7d0;
+  --success-text: #15803d;
+  --warning: #d97706;
+  --warning-soft: #fffbeb;
+  --warning-soft-border: #fde68a;
+  --warning-text: #92400e;
+  --info: #2563eb;
+  --info-soft: #eff6ff;
+  --info-soft-border: #bfdbfe;
+  --info-text: #1d4ed8;
+
+  /* Shape and depth */
+  --radius: 0.5rem;
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-xs: calc(var(--radius) - 4px);
+  --radius-lg: calc(var(--radius) + 4px);
+  --radius-full: 9999px;
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.04);
+  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.07), 0 1px 2px -1px rgb(0 0 0 / 0.06);
+  --shadow-md: 0 4px 8px -2px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+  --shadow-lg: 0 12px 28px -6px rgb(0 0 0 / 0.14), 0 4px 10px -4px rgb(0 0 0 / 0.07);
+  --overlay: rgb(9 9 11 / 0.45);
+
+  /* Type */
+  --font-sans: "Inter", "InterVariable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --font-display: "Overbuilt Display", var(--font-sans);
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
+
+  /* Spacing (4px grid) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+
+  /* Motion */
+  --duration-fast: 120ms;
+  --duration: 180ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/*
+ * The dark palette, applied by the OS preference or by data-theme="dark".
+ * Plain CSS can't share a block between a media query and a selector, so the
+ * two copies below must stay identical.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --background: var(--zinc-950);
+    --foreground: var(--zinc-50);
+    --card: #0e0e10;
+    --card-foreground: var(--zinc-50);
+    --popover: #111113;
+    --popover-foreground: var(--zinc-50);
+    --muted: var(--zinc-800);
+    --muted-foreground: var(--zinc-400);
+    --subtle: #111113;
+    --primary: var(--zinc-50);
+    --primary-hover: #e4e4e7;
+    --primary-foreground: var(--zinc-900);
+    --secondary: var(--zinc-800);
+    --secondary-hover: #323238;
+    --secondary-foreground: var(--zinc-50);
+    --accent: var(--zinc-800);
+    --accent-foreground: var(--zinc-50);
+    --border: #232327;
+    --border-strong: var(--zinc-700);
+    --input: #2c2c31;
+    --input-background: rgb(39 39 42 / 0.3);
+    --ring: var(--zinc-500);
+    --destructive: #dc2626;
+    --destructive-hover: #ef4444;
+    --destructive-soft: #2a1213;
+    --destructive-soft-border: #5c1d1f;
+    --destructive-text: #fca5a5;
+    --success: #22c55e;
+    --success-soft: #0d2116;
+    --success-soft-border: #1b4d2e;
+    --success-text: #86efac;
+    --warning: #f59e0b;
+    --warning-soft: #261b07;
+    --warning-soft-border: #5a3f0c;
+    --warning-text: #fcd34d;
+    --info: #3b82f6;
+    --info-soft: #0f1a2e;
+    --info-soft-border: #1e3a6b;
+    --info-text: #93c5fd;
+    --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.3);
+    --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.4), 0 1px 2px -1px rgb(0 0 0 / 0.4);
+    --shadow-md: 0 4px 8px -2px rgb(0 0 0 / 0.45), 0 2px 4px -2px rgb(0 0 0 / 0.35);
+    --shadow-lg: 0 12px 28px -6px rgb(0 0 0 / 0.6), 0 4px 10px -4px rgb(0 0 0 / 0.4);
+    --overlay: rgb(0 0 0 / 0.65);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: var(--zinc-950);
+  --foreground: var(--zinc-50);
+  --card: #0e0e10;
+  --card-foreground: var(--zinc-50);
+  --popover: #111113;
+  --popover-foreground: var(--zinc-50);
+  --muted: var(--zinc-800);
+  --muted-foreground: var(--zinc-400);
+  --subtle: #111113;
+  --primary: var(--zinc-50);
+  --primary-hover: #e4e4e7;
+  --primary-foreground: var(--zinc-900);
+  --secondary: var(--zinc-800);
+  --secondary-hover: #323238;
+  --secondary-foreground: var(--zinc-50);
+  --accent: var(--zinc-800);
+  --accent-foreground: var(--zinc-50);
+  --border: #232327;
+  --border-strong: var(--zinc-700);
+  --input: #2c2c31;
+  --input-background: rgb(39 39 42 / 0.3);
+  --ring: var(--zinc-500);
+  --destructive: #dc2626;
+  --destructive-hover: #ef4444;
+  --destructive-soft: #2a1213;
+  --destructive-soft-border: #5c1d1f;
+  --destructive-text: #fca5a5;
+  --success: #22c55e;
+  --success-soft: #0d2116;
+  --success-soft-border: #1b4d2e;
+  --success-text: #86efac;
+  --warning: #f59e0b;
+  --warning-soft: #261b07;
+  --warning-soft-border: #5a3f0c;
+  --warning-text: #fcd34d;
+  --info: #3b82f6;
+  --info-soft: #0f1a2e;
+  --info-soft-border: #1e3a6b;
+  --info-text: #93c5fd;
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.3);
+  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.4), 0 1px 2px -1px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 4px 8px -2px rgb(0 0 0 / 0.45), 0 2px 4px -2px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 12px 28px -6px rgb(0 0 0 / 0.6), 0 4px 10px -4px rgb(0 0 0 / 0.4);
+  --overlay: rgb(0 0 0 / 0.65);
+}

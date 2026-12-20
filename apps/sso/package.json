@@ -1,0 +1,30 @@
+{
+  "name": "@overbuilt/sso",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "sso.overbuilt.sh: sign-in, profile, sessions and API tokens.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@overbuilt/runtime": "workspace:*",
+    "@overbuilt/shell": "workspace:*",
+    "@overbuilt/ui": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

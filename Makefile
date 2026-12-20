@@ -2,21 +2,27 @@ SHELL := /bin/sh
 
 SERVICE ?=
 NAME ?=
+APP ?=
 
 DB_PORT := 5440
 TEST_DATABASE_URL ?= postgres://postgres:postgres@localhost:$(DB_PORT)/postgres
 SERVICE_UPPER = $(shell printf '%s' '$(SERVICE)' | tr '[:lower:]' '[:upper:]')
 # The service's local settings: its own database and role, created by `make db`,
-# plus local secrets from the gitignored .env (e.g. IDENTITY_RESEND_API_KEY). Only
+# plus local secrets from the gitignored .env (e.g. RESEND_API_KEY). Only
 # `dev` and `run` load .env, so tests never use real secrets or send real email.
 SERVICE_ENV = if [ -f .env ]; then set -a; . ./.env; set +a; fi; APP_ENV=local $(SERVICE_UPPER)_DATABASE_URL=postgres://$(SERVICE):$(SERVICE)@localhost:$(DB_PORT)/$(SERVICE)
+# Every service, for the api binary that runs them all in one process.
+SERVICES := $(notdir $(patsubst %/Cargo.toml,%,$(wildcard services/*/Cargo.toml)))
+API_ENV = if [ -f .env ]; then set -a; . ./.env; set +a; fi; APP_ENV=local API_URL=http://localhost:7080 \
+	$(foreach s,$(SERVICES),$(shell printf '%s' '$(s)' | tr '[:lower:]' '[:upper:]')_DATABASE_URL=postgres://$(s):$(s)@localhost:$(DB_PORT)/$(s))
 # `make test SERVICE=x` tests one service; plain `make test` tests everything.
 CARGO_SCOPE = $(if $(SERVICE),-p $(SERVICE),--workspace)
 
 CONTRACT_SOURCES := $(shell find contracts -name '*.tsp' 2>/dev/null) onkt.toml
 
 .DEFAULT_GOAL := help
-.PHONY: help install contracts contracts-check db db-down db-shell dev run migrate test check fmt lint new-service image clean require-service
+.PHONY: help install contracts contracts-check db db-down db-shell dev run migrate api test check fmt lint new-service image clean require-service \
+	web-dev web-check web-build web-test require-app
 
 help: ## Show the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN { FS = ":.*## " } { printf "  %-16s %s\n", $$1, $$2 }'
@@ -64,6 +70,10 @@ dev: migrate ## Run a service locally, reloading on change if cargo-watch is ins
 run: migrate ## Run a service once, without reloading: make run SERVICE=tasks
 	$(SERVICE_ENV) cargo run -p $(SERVICE) -- serve
 
+api: contracts db ## Run every service in one process on :7080, as api.overbuilt.sh does, after migrating them all
+	$(API_ENV) cargo run -q -p api -- migrate
+	$(API_ENV) cargo run -p api -- serve
+
 test: contracts db ## Run tests (all, or one with SERVICE=x)
 	TEST_DATABASE_URL=$(TEST_DATABASE_URL) cargo test $(CARGO_SCOPE)
 
@@ -76,12 +86,35 @@ lint: contracts ## Check formatting and clippy, warnings as errors
 	pnpm exec tsp format --check "contracts/**/*.tsp"
 	cargo clippy --workspace --all-targets -- -D warnings
 
-check: contracts-check lint test ## Everything CI runs
+check: contracts-check lint test web-check ## Everything CI runs
+
+# Frontends: pnpm workspace packages in packages/ (shared) and apps/ (deployable).
+# They import the generated TypeScript clients and OpenAPI documents from gen/,
+# so every target generates contracts first.
+
+require-app:
+	@test -n "$(APP)" || { echo "set APP, e.g. make $(MAKECMDGOALS) APP=sso"; exit 2; }
+	@test -f apps/$(APP)/package.json || { echo "no app named $(APP) in apps/"; exit 2; }
+
+web-dev: require-app contracts ## Run a frontend's dev server (APIs proxied to :7080, or API_PROXY): make web-dev APP=tasks
+	pnpm --filter ./apps/$(APP) dev
+
+web-test: contracts ## Run every frontend package's unit tests
+	pnpm -r --if-present test
+
+web-check: contracts ## Typecheck, test and build every frontend package
+	pnpm -r --if-present typecheck
+	pnpm -r --if-present test
+	pnpm -r --if-present build
+
+web-build: contracts ## Build every app as a static site into apps/<app>/dist (set VITE_API_URL and friends for production)
+	pnpm --filter "./apps/*" build
 
 new-service: ## Scaffold a service from templates/service: make new-service NAME=billing
 	@./scripts/new-service.sh "$(NAME)"
 
-image: require-service ## Build a service's arm64 image: make image SERVICE=tasks
+image: ## Build an arm64 image: make image SERVICE=tasks, or SERVICE=api for every service in one
+	@test -n "$(SERVICE)" || { echo "set SERVICE, e.g. make image SERVICE=api"; exit 2; }
 	docker build --platform linux/arm64 --build-arg SERVICE=$(SERVICE) -t overbuilt/$(SERVICE):dev .
 
 clean: ## Remove build output and generated code

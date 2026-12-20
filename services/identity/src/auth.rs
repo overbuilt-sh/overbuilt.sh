@@ -21,8 +21,6 @@ use crate::contexts::sessions::application::Session;
 use crate::contexts::tokens::application::Policy;
 use crate::kernel::secret::{API_TOKEN_PREFIX, SESSION_PREFIX};
 
-pub const SESSION_COOKIE: &str = "ob_session";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Credential {
     Session(Uuid),
@@ -52,27 +50,7 @@ impl Principal {
     }
 }
 
-/// The token a request carries: a bearer token first, else the session cookie.
-pub fn credential(headers: &HeaderMap) -> Option<String> {
-    let bearer = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .map(str::trim)
-        .filter(|token| !token.is_empty());
-    if let Some(token) = bearer {
-        return Some(token.to_owned());
-    }
-    headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';'))
-        .find_map(|pair| {
-            let (name, value) = pair.trim().split_once('=')?;
-            (name == SESSION_COOKIE && !value.is_empty()).then(|| value.to_owned())
-        })
-}
+pub use kit::auth::{SESSION_COOKIE, credential};
 
 /// Why a request may not go on.
 pub enum Denied {
@@ -111,10 +89,23 @@ pub(crate) use denied_into;
 
 /// Parses a hand-written route's JSON body and runs the contract's validation,
 /// answering 400 like the generated routes do.
+///
+/// The body must be sent as `application/json`. Browsers can't send that
+/// cross-site without a CORS preflight, so a hostile page can't sign someone in
+/// to an account of its choosing with a form post.
 pub fn json_body<T: serde::de::DeserializeOwned>(
+    headers: &HeaderMap,
     body: &[u8],
     validate: impl FnOnce(&T) -> Result<(), ValidationError>,
 ) -> Result<T, Response> {
+    let is_json = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"));
+    if !is_json {
+        return Err(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the body as application/json"));
+    }
     let value: T = serde_json::from_slice(if body.is_empty() { b"{}" } else { body })
         .map_err(|cause| error(StatusCode::BAD_REQUEST, format!("invalid request body: {cause}")))?;
     validate(&value).map_err(|cause| error(StatusCode::BAD_REQUEST, cause))?;
@@ -268,6 +259,7 @@ impl Access for Introspector {
                     principal: Some(Some(Box::new(PrincipalDto {
                         user_id: principal.user.id.to_string(),
                         email: principal.user.email.to_string(),
+                        display_name: principal.user.display_name.as_str().to_owned(),
                         email_verified: principal.user.email_verified(),
                         kind: kind.to_owned(),
                         credential_id: credential_id.to_string(),
@@ -277,35 +269,5 @@ impl Access for Introspector {
                 }
             }
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn headers(pairs: &[(header::HeaderName, &str)]) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        for (name, value) in pairs {
-            headers.append(name.clone(), HeaderValue::from_str(value).unwrap());
-        }
-        headers
-    }
-
-    #[test]
-    fn reads_the_bearer_token_first_then_the_cookie() {
-        assert_eq!(
-            credential(&headers(&[(header::COOKIE, "a=1; ob_session=obs_x; b=2")])),
-            Some("obs_x".into())
-        );
-        assert_eq!(
-            credential(&headers(&[
-                (header::AUTHORIZATION, "Bearer obt_y"),
-                (header::COOKIE, "ob_session=obs_x")
-            ])),
-            Some("obt_y".into())
-        );
-        assert_eq!(credential(&headers(&[(header::COOKIE, "ob_session=")])), None);
-        assert_eq!(credential(&headers(&[(header::AUTHORIZATION, "Basic abc")])), None);
     }
 }

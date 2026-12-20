@@ -5,7 +5,10 @@
 //!   sign-in codes and links, password resets).
 //! - `sessions`: signed-in browsers and devices, and the sign-in routes.
 //! - `tokens`: scoped API tokens and the permission catalog.
+//! - `oauth`: apps acting for a user with their consent (OAuth 2.1), holding
+//!   tokens from `tokens`.
 
 pub mod accounts;
+pub mod oauth;
 pub mod sessions;
 pub mod tokens;

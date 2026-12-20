@@ -1,28 +1,747 @@
-//! End to end: the real router, middleware and a database of its own, over HTTP.
+//! End to end over HTTP: identity and tasks run side by side, each with its own
+//! database, the way they run in production. People sign up with identity; the
+//! session cookie (host-only, so shared across ports on 127.0.0.1) then works
+//! on tasks.
 
+use std::time::Duration;
+
+use identity::Identity;
+use kit::mail::sent_to;
 use kit_test::TestApp;
-use serde_json::Value;
+use reqwest::{Client, Method, RequestBuilder, Response};
+use serde_json::{Value, json};
 use tasks::Tasks;
 
-#[tokio::test]
-async fn greets_by_name() {
-    let app = TestApp::spawn::<Tasks>().await;
-    let response = app.get("/tasks/v1/example/greeting?name=Ada").await;
-    assert_eq!(response.status(), 200);
-    let body: Value = response.json().await.unwrap();
-    assert_eq!(body["message"], "Hello, Ada!");
+struct World {
+    identity: TestApp,
+    tasks: TestApp,
+}
+
+impl World {
+    async fn new() -> Self {
+        let identity = TestApp::spawn::<Identity>().await;
+        let identity_url = identity.base_url.clone();
+        let tasks = TestApp::spawn_with::<Tasks>(|config| {
+            config
+                .with_setting("IDENTITY_URL", identity_url)
+                .with_setting("REMINDER_INTERVAL_MS", "100")
+        })
+        .await;
+        Self { identity, tasks }
+    }
+
+    /// Signs up someone new, with a verified address, in their own browser.
+    async fn person(&self, name: &str) -> Person {
+        let email = format!("{}-{}@example.com", name.to_lowercase(), uuid());
+        let client = TestApp::client();
+        let body = json!({ "email": email, "password": "correct horse battery", "display_name": name });
+        let response = client
+            .post(self.identity.url("/identity/v1/accounts"))
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 201);
+        let mail = sent_to(&email).into_iter().find(|mail| mail.subject.contains("Confirm")).unwrap();
+        let token = mail
+            .text
+            .split("token=")
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .to_owned();
+        let verified = client
+            .post(self.identity.url("/identity/v1/email-verification"))
+            .json(&json!({ "token": token }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(verified.status(), 200);
+        let me: Value = client
+            .get(self.identity.url("/identity/v1/me"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        Person {
+            client,
+            email,
+            id: me["id"].as_str().unwrap().to_owned(),
+            tasks_url: self.tasks.base_url.clone(),
+            identity_url: self.identity.base_url.clone(),
+        }
+    }
+}
+
+fn uuid() -> String {
+    format!(
+        "{:x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )
+}
+
+struct Person {
+    client: Client,
+    email: String,
+    id: String,
+    tasks_url: String,
+    identity_url: String,
+}
+
+impl Person {
+    fn request(&self, method: Method, path: &str) -> RequestBuilder {
+        self.client.request(method, format!("{}/tasks/v1{path}", self.tasks_url))
+    }
+
+    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Response {
+        let request = self.request(method, path);
+        match body {
+            Some(body) => request.json(&body),
+            None => request,
+        }
+        .send()
+        .await
+        .unwrap()
+    }
+
+    /// The JSON body of a call that must succeed.
+    async fn ok(&self, method: Method, path: &str, body: Option<Value>) -> Value {
+        let response = self.call(method.clone(), path, body).await;
+        let status = response.status();
+        let text = response.text().await.unwrap();
+        assert!(status.is_success(), "{method} {path}: {status} {text}");
+        serde_json::from_str(&text).unwrap()
+    }
+
+    async fn get(&self, path: &str) -> Value {
+        self.ok(Method::GET, path, None).await
+    }
+
+    async fn post(&self, path: &str, body: Value) -> Value {
+        self.ok(Method::POST, path, Some(body)).await
+    }
+
+    async fn patch(&self, path: &str, body: Value) -> Value {
+        self.ok(Method::PATCH, path, Some(body)).await
+    }
+
+    async fn status(&self, method: Method, path: &str, body: Option<Value>) -> u16 {
+        self.call(method, path, body).await.status().as_u16()
+    }
+
+    async fn project(&self, name: &str) -> String {
+        self.post("/projects", json!({ "name": name })).await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    async fn task(&self, body: Value) -> Value {
+        self.post("/tasks", body).await
+    }
+
+    /// An API token with these policies.
+    async fn token(&self, policies: Value) -> String {
+        let response = self
+            .client
+            .post(format!("{}/identity/v1/tokens", self.identity_url))
+            .json(&json!({ "name": "test", "policies": policies }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        response.json::<Value>().await.unwrap()["secret"].as_str().unwrap().to_owned()
+    }
+}
+
+/// An array field; the API leaves empty ones out.
+fn array<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    value[key].as_array().map_or(&[], Vec::as_slice)
+}
+
+fn ids(list: &Value, key: &str) -> Vec<String> {
+    array(list, key)
+        .iter()
+        .map(|item| item["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn titles(list: &Value) -> Vec<String> {
+    array(list, "tasks")
+        .iter()
+        .map(|task| task["title"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 #[tokio::test]
-async fn rejects_a_missing_name() {
-    let app = TestApp::spawn::<Tasks>().await;
-    let response = app.get("/tasks/v1/example/greeting").await;
-    assert_eq!(response.status(), 400);
+async fn needs_a_signed_in_person() {
+    let world = World::new().await;
+    let response = TestApp::client().get(world.tasks.url("/tasks/v1/projects")).send().await.unwrap();
+    assert_eq!(response.status(), 401);
+}
+
+#[tokio::test]
+async fn everyone_has_an_inbox_where_tasks_go_by_default() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    let projects = ada.get("/projects").await;
+    assert_eq!(array(&projects, "projects").len(), 1);
+    let inbox = &projects["projects"][0];
+    assert_eq!(
+        (inbox["is_inbox"].as_bool(), inbox["name"].as_str(), inbox["role"].as_str()),
+        (Some(true), Some("Inbox"), Some("owner"))
+    );
+
+    let task = ada.task(json!({ "title": "Buy milk", "tags": [], "links": [] })).await;
+    assert_eq!(task["project_id"], inbox["id"]);
+    assert_eq!(task["created_by"]["display_name"], "Ada");
+    assert_eq!(titles(&ada.get("/tasks").await), ["Buy milk"]);
+
+    // The inbox can't be renamed, shared or deleted.
+    let inbox_id = inbox["id"].as_str().unwrap();
+    assert_eq!(
+        ada.status(Method::PATCH, &format!("/projects/{inbox_id}"), Some(json!({ "name": "Mine" })))
+            .await,
+        400
+    );
+    assert_eq!(ada.status(Method::DELETE, &format!("/projects/{inbox_id}"), None).await, 400);
+    assert_eq!(
+        ada.status(
+            Method::POST,
+            &format!("/projects/{inbox_id}/invitations"),
+            Some(json!({ "email": "x@example.com" }))
+        )
+        .await,
+        400
+    );
+}
+
+#[tokio::test]
+async fn tasks_carry_details_and_close() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    let launch = ada.project("Launch").await;
+    let task = ada
+        .task(json!({
+            "project_id": launch, "title": "Write the post", "notes": "**Draft** first", "priority": "high",
+            "due_date": "2027-03-01", "tags": ["Writing", "#launch"], "links": [{ "url": "https://overbuilt.sh", "title": "Site" }],
+        }))
+        .await;
+    let id = task["id"].as_str().unwrap();
+    assert_eq!(task["tags"], json!(["writing", "launch"]));
+    assert_eq!(
+        (task["priority"].as_str(), task["due_date"].as_str()),
+        (Some("high"), Some("2027-03-01"))
+    );
+    assert_eq!(task["links"][0]["title"], "Site");
+
+    // Subtasks count toward their parent.
+    let sub = ada
+        .task(json!({ "parent_id": id, "title": "Outline", "tags": [], "links": [] }))
+        .await;
+    assert_eq!(sub["project_id"], launch.as_str());
+    ada.patch(&format!("/tasks/{}", sub["id"].as_str().unwrap()), json!({ "status": "done" }))
+        .await;
+    let detail = ada.get(&format!("/tasks/{id}")).await;
+    assert_eq!(
+        (detail["task"]["subtask_count"].as_i64(), detail["task"]["subtasks_done"].as_i64()),
+        (Some(1), Some(1))
+    );
+    assert_eq!(detail["project"]["name"], "Launch");
+    // No subtasks of subtasks.
+    let nested = json!({ "parent_id": sub["id"], "title": "Too deep", "tags": [], "links": [] });
+    assert_eq!(ada.status(Method::POST, "/tasks", Some(nested)).await, 400);
+
+    // Clearing the due date, replacing tags, completing.
+    let updated = ada
+        .patch(&format!("/tasks/{id}"), json!({ "due_date": null, "status": "done" }))
+        .await;
+    assert!(updated["due_date"].is_null() && updated["completed_at"].is_string());
+    let tagged = ada
+        .ok(Method::PUT, &format!("/tasks/{id}/tags"), Some(json!({ "tags": ["shipped"] })))
+        .await;
+    assert_eq!(tagged["tags"], json!(["shipped"]));
+
+    // Done tasks leave the default list, but not "all".
+    assert!(titles(&ada.get(&format!("/tasks?project_id={launch}")).await).is_empty());
+    assert_eq!(
+        titles(&ada.get(&format!("/tasks?project_id={launch}&status=all")).await),
+        ["Write the post"]
+    );
+    let reopened = ada.patch(&format!("/tasks/{id}"), json!({ "status": "in_progress" })).await;
+    assert!(reopened["completed_at"].is_null());
+
+    // Search, tags, and the activity log.
+    assert_eq!(titles(&ada.get("/tasks?q=post").await), ["Write the post"]);
+    assert_eq!(titles(&ada.get("/tasks?tag=shipped").await), ["Write the post"]);
+    assert!(titles(&ada.get("/tasks?q=nothing-like-it").await).is_empty());
+    assert_eq!(ada.get("/tags").await["tags"][0]["name"], "shipped");
+    let activity = ada.get(&format!("/tasks/{id}/activity")).await;
+    let summaries: Vec<&str> = array(&activity, "activity")
+        .iter()
+        .map(|entry| entry["summary"].as_str().unwrap())
+        .collect();
+    assert!(summaries.contains(&"completed “Write the post”"), "{summaries:?}");
+    assert!(summaries.contains(&"reopened “Write the post” as In progress"), "{summaries:?}");
+
+    // Bad values are refused.
+    for body in [
+        json!({ "status": "doing" }),
+        json!({ "priority": "meh" }),
+        json!({ "due_date": "tomorrow" }),
+        json!({ "title": "  " }),
+    ] {
+        assert_eq!(
+            ada.status(Method::PATCH, &format!("/tasks/{id}"), Some(body.clone())).await,
+            400,
+            "{body}"
+        );
+    }
+    assert_eq!(ada.status(Method::DELETE, &format!("/tasks/{id}"), None).await, 200);
+    assert_eq!(ada.status(Method::GET, &format!("/tasks/{id}"), None).await, 404);
+}
+
+#[tokio::test]
+async fn projects_are_shared_by_invitation() {
+    let world = World::new().await;
+    let (ada, bob, eve) = (world.person("Ada").await, world.person("Bob").await, world.person("Eve").await);
+    let launch = ada.project("Launch").await;
+    let task = ada
+        .task(json!({ "project_id": launch, "title": "Ship it", "tags": [], "links": [] }))
+        .await;
+    let task_id = task["id"].as_str().unwrap();
+
+    // Strangers can't see it, or tell it exists.
+    assert_eq!(eve.status(Method::GET, &format!("/projects/{launch}"), None).await, 404);
+    assert_eq!(eve.status(Method::GET, &format!("/tasks/{task_id}"), None).await, 404);
+    // Only members can be assigned.
+    assert_eq!(
+        ada.status(Method::PATCH, &format!("/tasks/{task_id}"), Some(json!({ "assignee_id": bob.id })))
+            .await,
+        400
+    );
+
+    let invitation = ada
+        .post(
+            &format!("/projects/{launch}/invitations"),
+            json!({ "email": bob.email.to_uppercase() }),
+        )
+        .await;
+    assert_eq!(invitation["email"], bob.email.as_str());
+    assert!(
+        sent_to(&bob.email)
+            .iter()
+            .any(|mail| mail.subject.contains("invited you to “Launch”"))
+    );
+    assert_eq!(
+        ada.status(
+            Method::POST,
+            &format!("/projects/{launch}/invitations"),
+            Some(json!({ "email": bob.email }))
+        )
+        .await,
+        400
+    );
+
+    // Only Bob can accept it.
+    let invitation_id = invitation["id"].as_str().unwrap();
+    assert_eq!(
+        eve.status(Method::POST, &format!("/invitations/{invitation_id}/accept"), None)
+            .await,
+        404
+    );
+    assert_eq!(ids(&bob.get("/invitations").await, "invitations"), [invitation_id]);
+    let joined = bob.post(&format!("/invitations/{invitation_id}/accept"), json!({})).await;
+    assert_eq!(
+        (joined["role"].as_str(), joined["member_count"].as_i64()),
+        (Some("member"), Some(2))
+    );
+    assert_eq!(titles(&bob.get(&format!("/tasks?project_id={launch}")).await), ["Ship it"]);
+
+    // Assigning notifies Bob, and shows up in his attention list.
+    ada.patch(&format!("/tasks/{task_id}"), json!({ "assignee_id": bob.id })).await;
+    let notifications = bob.get("/notifications").await;
+    assert_eq!(notifications["unread"], 1);
+    assert_eq!(notifications["notifications"][0]["title"], "Ada assigned you “Ship it”");
+    let attention = bob.get("/attention").await;
+    assert_eq!(attention["items"][0]["reasons"], json!(["assigned"]));
+
+    // Members edit; only the owner deletes or removes people.
+    bob.patch(&format!("/tasks/{task_id}"), json!({ "status": "in_progress" })).await;
+    assert_eq!(bob.status(Method::DELETE, &format!("/projects/{launch}"), None).await, 403);
+    assert_eq!(
+        bob.status(Method::PATCH, &format!("/projects/{launch}"), Some(json!({ "name": "Mine now" })))
+            .await,
+        403
+    );
+    let detail = ada.get(&format!("/projects/{launch}")).await;
+    assert_eq!(array(&detail, "members").len(), 2);
+
+    // Leaving unassigns Bob's tasks there.
+    assert_eq!(
+        bob.status(Method::DELETE, &format!("/projects/{launch}/members/{}", bob.id), None)
+            .await,
+        200
+    );
+    assert_eq!(bob.status(Method::GET, &format!("/projects/{launch}"), None).await, 404);
+    assert!(ada.get(&format!("/tasks/{task_id}")).await["task"]["assignee"].is_null());
+    // The owner can't leave.
+    assert_eq!(
+        ada.status(Method::DELETE, &format!("/projects/{launch}/members/{}", ada.id), None)
+            .await,
+        400
+    );
+}
+
+#[tokio::test]
+async fn comments_notify_the_people_involved() {
+    let world = World::new().await;
+    let (ada, bob) = (world.person("Ada").await, world.person("Bob").await);
+    let launch = ada.project("Launch").await;
+    let invitation = ada
+        .post(&format!("/projects/{launch}/invitations"), json!({ "email": bob.email }))
+        .await;
+    bob.post(&format!("/invitations/{}/accept", invitation["id"].as_str().unwrap()), json!({}))
+        .await;
+    let task = ada
+        .task(json!({ "project_id": launch, "title": "Pick a name", "tags": [], "links": [] }))
+        .await;
+    let task_id = task["id"].as_str().unwrap();
+
+    let comment = bob
+        .post(&format!("/tasks/{task_id}/comments"), json!({ "body": "How about *Overbuilt*?" }))
+        .await;
+    assert_eq!(comment["author"]["display_name"], "Bob");
+    let notifications = ada.get("/notifications").await;
+    assert_eq!(notifications["notifications"][0]["title"], "Bob commented on “Pick a name”");
+    assert_eq!(notifications["notifications"][0]["body"], "How about *Overbuilt*?");
+    // The commenter isn't notified of their own comment.
+    assert_eq!(bob.get("/notifications").await["unread"], 0);
+    assert!(array(&ada.get("/attention").await["items"][0], "reasons").contains(&json!("commented")));
+
+    // Reading clears it.
+    ada.post("/notifications/read", json!({ "ids": [] })).await;
+    assert_eq!(ada.get("/notifications").await["unread"], 0);
+
+    // Only the author edits or deletes a comment.
+    let comment_id = comment["id"].as_str().unwrap();
+    assert_eq!(
+        ada.status(Method::PATCH, &format!("/comments/{comment_id}"), Some(json!({ "body": "no" })))
+            .await,
+        403
+    );
+    let edited = bob
+        .patch(&format!("/comments/{comment_id}"), json!({ "body": "How about Overbuilt?" }))
+        .await;
+    assert!(edited["edited_at"].is_string());
+    assert_eq!(array(&ada.get(&format!("/tasks/{task_id}/comments")).await, "comments").len(), 1);
+    assert_eq!(ada.get(&format!("/tasks/{task_id}")).await["task"]["comment_count"], 1);
+    assert_eq!(bob.status(Method::DELETE, &format!("/comments/{comment_id}"), None).await, 200);
+}
+
+#[tokio::test]
+async fn attention_ranks_what_is_pressing_and_hides_snoozed_tasks() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    let today = "2027-03-10";
+    for (title, due, priority) in [
+        ("Overdue", Some("2027-03-09"), "none"),
+        ("Due today", Some(today), "none"),
+        ("Due soon", Some("2027-03-12"), "none"),
+        ("Someday", Some("2027-06-01"), "none"),
+        ("Urgent", None, "urgent"),
+    ] {
+        ada.task(json!({ "title": title, "due_date": due, "priority": priority, "tags": [], "links": [] }))
+            .await;
+    }
+    let snoozed = ada
+        .task(json!({ "title": "Snoozed", "due_date": "2027-03-01", "tags": [], "links": [] }))
+        .await;
+    ada.patch(
+        &format!("/tasks/{}", snoozed["id"].as_str().unwrap()),
+        json!({ "snoozed_until": "2099-01-01T00:00:00Z" }),
+    )
+    .await;
+
+    let attention = ada.get(&format!("/attention?today={today}")).await;
+    let items: Vec<(&str, &str)> = attention["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| (item["task"]["title"].as_str().unwrap(), item["reasons"][0].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        items,
+        [
+            ("Overdue", "overdue"),
+            ("Due today", "due_today"),
+            ("Urgent", "urgent"),
+            ("Due soon", "due_soon")
+        ]
+    );
+}
+
+#[tokio::test]
+async fn reminders_notify_and_email_when_due() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    let task = ada
+        .task(json!({ "title": "Call the bank", "reminder_at": "2020-01-01T09:00:00Z", "tags": [], "links": [] }))
+        .await;
+
+    let mut reminded = false;
+    for _ in 0..50 {
+        let notifications = ada.get("/notifications").await;
+        if array(&notifications, "notifications").iter().any(|n| n["kind"] == "reminder") {
+            reminded = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(reminded, "the reminder never went out");
+    assert!(sent_to(&ada.email).iter().any(|mail| mail.subject == "Reminder: “Call the bank”"));
+    let attention = ada.get("/attention").await;
+    assert!(array(&attention["items"][0], "reasons").contains(&json!("reminder")));
+
+    // A new time sends it again later, not now.
+    ada.patch(
+        &format!("/tasks/{}", task["id"].as_str().unwrap()),
+        json!({ "reminder_at": "2099-01-01T09:00:00Z" }),
+    )
+    .await;
+    let attention = ada.get("/attention").await;
+    assert!(array(&attention, "items").is_empty());
+}
+
+#[tokio::test]
+async fn api_tokens_are_held_to_their_policies() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    let (launch, private) = (ada.project("Launch").await, ada.project("Private").await);
+    ada.task(json!({ "project_id": launch, "title": "Public plan", "tags": [], "links": [] }))
+        .await;
+    let secret_task = ada
+        .task(json!({ "project_id": private, "title": "Secret plan", "tags": [], "links": [] }))
+        .await;
+
+    let token = ada
+        .token(json!([{ "permissions": ["tasks.projects.read", "tasks.tasks.read"], "resources": [format!("tasks.project:{launch}")] }]))
+        .await;
+    let as_token = |method: Method, path: &str| {
+        TestApp::client()
+            .request(method, format!("{}/tasks/v1{path}", world.tasks.base_url))
+            .bearer_auth(&token)
+    };
+
+    let projects: Value = as_token(Method::GET, "/projects").send().await.unwrap().json().await.unwrap();
+    assert_eq!(ids(&projects, "projects"), std::slice::from_ref(&launch));
+    let tasks: Value = as_token(Method::GET, "/tasks").send().await.unwrap().json().await.unwrap();
+    assert_eq!(titles(&tasks), ["Public plan"]);
+    let secret = format!("/tasks/{}", secret_task["id"].as_str().unwrap());
+    assert_eq!(as_token(Method::GET, &secret).send().await.unwrap().status(), 403);
+
+    // Read-only: no edits, no new projects.
+    let create = as_token(Method::POST, "/tasks").json(&json!({ "project_id": launch, "title": "Nope", "tags": [], "links": [] }));
+    assert_eq!(create.send().await.unwrap().status(), 403);
+    assert_eq!(
+        as_token(Method::POST, "/projects")
+            .json(&json!({ "name": "Nope" }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+}
+
+async fn mcp(world: &World, token: Option<&str>, message: Value) -> Response {
+    let request = TestApp::client().post(world.tasks.url("/tasks/v1/mcp")).json(&message);
+    match token {
+        Some(token) => request.bearer_auth(token),
+        None => request,
+    }
+    .send()
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn mcp_clients_are_sent_to_sign_in() {
+    let world = World::new().await;
+    let response = mcp(
+        &world,
+        None,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+    )
+    .await;
+    assert_eq!(response.status(), 401);
+    let challenge = response.headers()["www-authenticate"].to_str().unwrap().to_owned();
+    assert!(
+        challenge.contains("resource_metadata=") && challenge.contains("/.well-known/oauth-protected-resource/tasks/v1/mcp"),
+        "{challenge}"
+    );
+
+    let metadata: Value = TestApp::client()
+        .get(world.tasks.url("/.well-known/oauth-protected-resource/tasks/v1/mcp"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(metadata["resource"].as_str().unwrap().ends_with("/tasks/v1/mcp"));
+    assert_eq!(array(&metadata, "authorization_servers").len(), 1);
+}
+
+#[tokio::test]
+async fn mcp_tools_work_as_the_token_allows() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    let token = ada
+        .token(json!([{ "permissions": ["tasks.projects.read", "tasks.tasks.read", "tasks.tasks.edit", "tasks.comments.read", "tasks.comments.edit"], "resources": ["*"] }]))
+        .await;
+    let call = |id: i64, method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+
+    let init: Value = mcp(
+        &world,
+        Some(&token),
+        call(
+            1,
+            "initialize",
+            json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }),
+        ),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(init["result"]["serverInfo"]["name"], "overbuilt-tasks");
+    let initialized = mcp(
+        &world,
+        Some(&token),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+    )
+    .await;
+    assert_eq!(initialized.status(), 202);
+
+    let tools: Value = mcp(&world, Some(&token), call(2, "tools/list", json!({})))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let names: Vec<&str> = array(&tools["result"], "tools")
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    for expected in [
+        "what_needs_attention",
+        "list_projects",
+        "list_tasks",
+        "get_task",
+        "create_task",
+        "update_task",
+        "complete_task",
+        "add_comment",
+    ] {
+        assert!(names.contains(&expected), "{expected} missing from {names:?}");
+    }
+
+    let created: Value = mcp(
+        &world,
+        Some(&token),
+        call(
+            3,
+            "tools/call",
+            json!({ "name": "create_task", "arguments": { "title": "From the agent", "priority": "urgent" } }),
+        ),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(created["result"]["isError"], false);
+    let task_id = created["result"]["structuredContent"]["id"].as_str().unwrap().to_owned();
+    // It's a real task, the user's own.
+    assert_eq!(titles(&ada.get("/tasks").await), ["From the agent"]);
+
+    let commented: Value = mcp(
+        &world,
+        Some(&token),
+        call(
+            4,
+            "tools/call",
+            json!({ "name": "add_comment", "arguments": { "task_id": task_id, "body": "On it." } }),
+        ),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(commented["result"]["structuredContent"]["author"]["display_name"], "Ada");
+
+    let done: Value = mcp(
+        &world,
+        Some(&token),
+        call(
+            5,
+            "tools/call",
+            json!({ "name": "complete_task", "arguments": { "task_id": task_id } }),
+        ),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(done["result"]["structuredContent"]["status"], "done");
+
+    // What the token can't do comes back as a tool error the model can read.
+    let denied: Value = mcp(
+        &world,
+        Some(&token),
+        call(
+            6,
+            "tools/call",
+            json!({ "name": "create_project", "arguments": { "name": "Nope" } }),
+        ),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(denied["result"]["isError"], true);
+    let unknown: Value = mcp(
+        &world,
+        Some(&token),
+        call(7, "tools/call", json!({ "name": "fly", "arguments": {} })),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(unknown["error"]["code"], -32602);
+    let bad: Value = mcp(
+        &world,
+        Some(&token),
+        call(8, "tools/call", json!({ "name": "get_task", "arguments": { "nope": 1 } })),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(bad["error"]["code"], -32602);
 }
 
 #[tokio::test]
 async fn is_healthy_and_ready() {
-    let app = TestApp::spawn::<Tasks>().await;
-    assert_eq!(app.get("/healthz").await.status(), 200);
-    assert_eq!(app.get("/readyz").await.status(), 200);
+    let world = World::new().await;
+    assert_eq!(world.tasks.get("/healthz").await.status(), 200);
+    assert_eq!(world.tasks.get("/readyz").await.status(), 200);
 }
