@@ -4,8 +4,10 @@ Small, deliberately overbuilt projects, in one repository.
 
 | Service | What | API |
 | --- | --- | --- |
-| [`identity`](services/identity) | Accounts for every app: sign-in, sessions, scoped API tokens | `/identity/v1` |
-| [`tasks`](services/tasks) | A to-do app, with an MCP server so AI agents can use it too | `/tasks/v1` |
+| [`identity`](services/identity) | Accounts for every app: sign-in, sessions, scoped API tokens, OAuth for MCP clients | `/identity/v1` |
+| [`tasks`](services/tasks) | A multi-user task app, with an MCP server so AI assistants can use it too | `/tasks/v1` |
+
+In production every service runs in one process, [`crates/api`](crates/api), at `api.overbuilt.sh`. Each keeps its own routes, settings, database and migrations, and they call each other over HTTP, so any of them can move out to a process of its own.
 
 | App | Where | What |
 | --- | --- | --- |
@@ -16,6 +18,7 @@ Small, deliberately overbuilt projects, in one repository.
 ```
 contracts/<service>/v1/   TypeSpec: the source of truth for every API (onekit)
 services/<service>/       Rust backends, one per directory, domain-driven
+crates/api                the api binary: every service in one process (api.overbuilt.sh)
 crates/kit                what every service shares: config, server, telemetry, database, CLI
 crates/kit-test           test helpers: a database per test, the service in-process, the architecture check
 crates/contracts          the onekit-generated Rust, included from gen/ (not committed)
@@ -31,18 +34,14 @@ You need Docker, Rust 1.100+, Node.js 26 and pnpm 12.
 
 ```bash
 make install
-make dev SERVICE=tasks
-```
-
-Frontends:
-
-```bash
-make dev SERVICE=identity     # the API the accounts app talks to, on :7100
-make web-dev APP=accounts     # http://localhost:5173, proxying /identity to :7100
+make api                      # every service on :7080, after migrating them all
+make web-dev APP=accounts     # http://localhost:5173, proxying the APIs to :7080
 make web-check                # typecheck, test and build every frontend package
 ```
 
-Without a Resend key in `.env`, identity prints emails (sign-in codes and links) to its log.
+`make dev SERVICE=tasks` runs one service alone, reloading on change. Without a Resend key in `.env`, emails (sign-in codes and links, invitations, reminders) are printed to the log. With one, they're really sent, so use addresses you own.
+
+To try the MCP server, add `http://localhost:7080/tasks/v1/mcp` to an MCP client. It signs you in through the accounts app with OAuth.
 
 ### Deploying a frontend
 
