@@ -11,7 +11,7 @@ import { signIn } from "./sign-in";
 import { signUp } from "./sign-up";
 import { verifyEmail } from "./verify-email";
 
-/** accounts.overbuilt.sh is this list. Order matters only for features that share an id: the later one wins. */
+/** sso.overbuilt.sh is this list. Order matters only for features that share an id: the later one wins. */
 export const features: Feature[] = [
   home,
   signIn,

@@ -18,7 +18,7 @@ make migrate SERVICE=tasks
 make new-service NAME=billing # scaffold a service and its contract from templates/service
 make image SERVICE=tasks      # arm64 container image
 make db / db-down / db-shell SERVICE=tasks
-make web-dev APP=accounts     # a frontend's dev server, APIs proxied to the local services
+make web-dev APP=sso     # a frontend's dev server, APIs proxied to the local services
 make web-check                # typecheck, test and build every frontend package (CI runs this)
 make web-build                # static builds into apps/<app>/dist
 ```

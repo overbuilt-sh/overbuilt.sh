@@ -26,7 +26,7 @@ just another client of the same operations, not a separate model.
   limited to specific projects, with an optional expiry. MCP clients that use
   OAuth get the same scopes through a consent screen.
 
-## Identity (accounts.overbuilt.sh)
+## Identity (sso.overbuilt.sh)
 
 One account for every Overbuilt app, in its own `identity` service.
 
@@ -55,7 +55,7 @@ One account for every Overbuilt app, in its own `identity` service.
   to shadcn (neutral palette, subtle borders, light and dark via CSS variables),
   with accessibility built in.
 - **Static sites on Cloudflare Pages, APIs on one origin.** Each app
-  (accounts.overbuilt.sh, tasks.overbuilt.sh, ...) is a plain SPA build; every
+  (sso.overbuilt.sh, tasks.overbuilt.sh, ...) is a plain SPA build; every
   service is served from `https://api.overbuilt.sh/<service>/v1`. Calls are
   cross-origin but same-site: the session cookie is on `.overbuilt.sh` with
   `SameSite=Lax`, clients send `credentials: "include"`, and the API answers

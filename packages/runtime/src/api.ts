@@ -4,7 +4,7 @@ import { runtimeConfig } from "./config";
  * Every request to an Overbuilt API goes through here: the base URL comes from
  * VITE_API_URL, and cookies are always sent (`credentials: "include"`), which
  * is what lets the ob_session cookie on .overbuilt.sh reach api.overbuilt.sh
- * from accounts.overbuilt.sh, tasks.overbuilt.sh and so on.
+ * from sso.overbuilt.sh, tasks.overbuilt.sh and so on.
  */
 
 /** fetch with credentials included; generated clients get this as their `fetch`. */

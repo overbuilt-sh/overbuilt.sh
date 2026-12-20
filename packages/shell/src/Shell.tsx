@@ -283,7 +283,7 @@ function UserMenu({ app, compact = false }: { app: AppId; compact?: boolean }) {
   const user = session.user;
   if (!user) return null;
   const name = user.displayName || user.email || "You";
-  const profile = appHref(app, "accounts", "/profile");
+  const profile = appHref(app, "sso", "/profile");
 
   const signOut = async () => {
     try {
@@ -322,7 +322,7 @@ function UserMenu({ app, compact = false }: { app: AppId; compact?: boolean }) {
         <span>{user.email}</span>
       </DropdownMenuLabel>
       <DropdownMenuSeparator />
-      <DropdownMenuItem icon={<UserIcon />} href={profile} onSelect={app === "accounts" ? () => navigate(profile) : undefined}>
+      <DropdownMenuItem icon={<UserIcon />} href={profile} onSelect={app === "sso" ? () => navigate(profile) : undefined}>
         Profile
       </DropdownMenuItem>
       <DropdownMenuSeparator />

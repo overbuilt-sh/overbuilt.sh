@@ -4,6 +4,6 @@ import { createApp } from "@overbuilt/runtime";
 import { NotFound, createShell } from "@overbuilt/shell";
 import { features } from "./features";
 
-const Shell = createShell({ app: "accounts", name: "Accounts" });
+const Shell = createShell({ app: "sso", name: "Accounts" });
 
 createApp({ name: "Overbuilt Accounts", features, shell: Shell, notFound: NotFound }).mount();

@@ -1,7 +1,7 @@
 import { runtimeConfig } from "./config";
 
 /*
- * After signing in, the accounts app sends people back where they came from
+ * After signing in, the SSO app sends people back where they came from
  * (`?return_to=`). Only our own apps are allowed as targets, so a crafted link
  * can't bounce a fresh session to someone else's site: paths on this origin,
  * any http(s) localhost port in development, and https overbuilt.sh or its
@@ -32,15 +32,15 @@ export function safeReturnTo(target: string | null | undefined, fallback = "/"):
   return target && isAllowedReturnTo(target) ? target : fallback;
 }
 
-/** The accounts app's sign-in page, returning to `returnTo` (default: the current page) afterwards. */
+/** The SSO app's sign-in page, returning to `returnTo` (default: the current page) afterwards. */
 export function signInUrl(returnTo: string = window.location.href): string {
-  const { accountsUrl } = runtimeConfig();
-  const sameOrigin = new URL(accountsUrl, window.location.href).origin === window.location.origin;
+  const { ssoUrl } = runtimeConfig();
+  const sameOrigin = new URL(ssoUrl, window.location.href).origin === window.location.origin;
   if (sameOrigin) {
-    // Inside the accounts app itself, keep return_to a path: shorter, and it can't leave.
+    // Inside the SSO app itself, keep return_to a path: shorter, and it can't leave.
     const url = new URL(returnTo, window.location.href);
     const path = url.origin === window.location.origin ? url.pathname + url.search + url.hash : returnTo;
     return path === "/" ? "/sign-in" : `/sign-in?return_to=${encodeURIComponent(path)}`;
   }
-  return `${accountsUrl}/sign-in?return_to=${encodeURIComponent(returnTo)}`;
+  return `${ssoUrl}/sign-in?return_to=${encodeURIComponent(returnTo)}`;
 }

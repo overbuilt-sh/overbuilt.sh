@@ -1,9 +1,9 @@
 {
-  "name": "@overbuilt/accounts",
+  "name": "@overbuilt/sso",
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "accounts.overbuilt.sh: sign-in, profile, sessions and API tokens.",
+  "description": "sso.overbuilt.sh: sign-in, profile, sessions and API tokens.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

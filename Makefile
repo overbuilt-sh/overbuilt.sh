@@ -93,7 +93,7 @@ check: contracts-check lint test web-check ## Everything CI runs
 # so every target generates contracts first.
 
 require-app:
-	@test -n "$(APP)" || { echo "set APP, e.g. make $(MAKECMDGOALS) APP=accounts"; exit 2; }
+	@test -n "$(APP)" || { echo "set APP, e.g. make $(MAKECMDGOALS) APP=sso"; exit 2; }
 	@test -f apps/$(APP)/package.json || { echo "no app named $(APP) in apps/"; exit 2; }
 
 web-dev: require-app contracts ## Run a frontend's dev server (APIs proxied to :7080, or API_PROXY): make web-dev APP=tasks

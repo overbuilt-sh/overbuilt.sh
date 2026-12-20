@@ -93,7 +93,7 @@ pub struct OAuth<S, T> {
     tokens: Arc<Tokens<T>>,
     /// The authorization server's identifier: the API's origin.
     issuer: String,
-    /// The accounts app's consent page.
+    /// The SSO app's consent page.
     consent_url: String,
 }
 

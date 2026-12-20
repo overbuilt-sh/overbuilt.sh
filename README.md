@@ -13,7 +13,7 @@ In production every service runs in one process, [`crates/api`](crates/api), at 
 
 | App | Where | What |
 | --- | --- | --- |
-| [`accounts`](apps/accounts) | accounts.overbuilt.sh (dev: `localhost:5173`) | Sign-in, profile, sessions, API tokens, app launcher |
+| [`sso`](apps/sso) | sso.overbuilt.sh (dev: `localhost:5173`) | Sign-in, profile, sessions, API tokens, app launcher |
 | [`tasks`](apps/tasks) | tasks.overbuilt.sh (dev: `localhost:5174`) | Projects, tasks, sharing, comments, reminders, and what needs your attention |
 
 ## Layout
@@ -40,7 +40,7 @@ You need Docker, Rust 1.100+, Node.js 26 and pnpm 12.
 ```bash
 make install
 make api                      # every service on :7080, after migrating them all
-make web-dev APP=accounts     # http://localhost:5173
+make web-dev APP=sso     # http://localhost:5173
 make web-dev APP=tasks        # http://localhost:5174
 make web-check                # typecheck, test and build every frontend package
 ```
@@ -49,7 +49,7 @@ Both apps proxy the APIs (`/identity`, `/tasks/v1`, `/.well-known`) to `:7080`; 
 
 Without a Resend key in `.env`, emails (sign-in codes and links, invitations, reminders) are printed to the log. With one, they're really sent, so use addresses you own.
 
-To try the MCP server, add `http://localhost:7080/tasks/v1/mcp` to an MCP client. It signs you in through the accounts app with OAuth.
+To try the MCP server, add `http://localhost:7080/tasks/v1/mcp` to an MCP client. It signs you in through the SSO app with OAuth.
 
 ### Deploying a frontend
 
@@ -58,7 +58,7 @@ Each app builds to a static site in `apps/<app>/dist` (`make web-build`), ready 
 | Variable | Production | Unset (development) |
 | --- | --- | --- |
 | `VITE_API_URL` | `https://api.overbuilt.sh` | same origin, through the Vite proxy |
-| `VITE_ACCOUNTS_URL` | `https://accounts.overbuilt.sh` | `http://localhost:5173` |
+| `VITE_SSO_URL` | `https://sso.overbuilt.sh` | `http://localhost:5173` |
 | `VITE_TASKS_URL` | `https://tasks.overbuilt.sh` | `http://localhost:5174` |
 
 The session cookie is set on `.overbuilt.sh`, so `api.overbuilt.sh` receives it from every app; requests are sent with `credentials: "include"` and the API answers credentialed CORS for `*.overbuilt.sh`.

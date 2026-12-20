@@ -23,7 +23,7 @@ Settings are read as `<NAME>_<SETTING>`, then `<SETTING>`. The api's own use the
 | `IDENTITY_DATABASE_URL` | `postgres://identity:…@db/identity` | One database and role per service |
 | `TASKS_DATABASE_URL` | `postgres://tasks:…@db/tasks` | |
 | `DATABASE_MAX_CONNECTIONS` | `10` | Per service; the default is 10 |
-| `IDENTITY_PUBLIC_URL` | `https://accounts.overbuilt.sh` | The accounts app: emailed links and the OAuth consent page |
+| `IDENTITY_PUBLIC_URL` | `https://sso.overbuilt.sh` | The SSO app: emailed links and the OAuth consent page |
 | `IDENTITY_COOKIE_DOMAIN` | `.overbuilt.sh` | Shares the session cookie with every app |
 | `TASKS_APP_URL` | `https://tasks.overbuilt.sh` | The tasks app, for links in emails |
 | `RESEND_API_KEY` | `re_…` | Email, for every service |

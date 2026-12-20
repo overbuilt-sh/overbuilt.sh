@@ -4,11 +4,11 @@ import type { ComponentType } from "react";
 
 /*
  * Every Overbuilt app, for the app switcher and for links between apps (the
- * user menu's Profile goes to accounts from anywhere). Each origin comes from
+ * user menu's Profile goes to the SSO app from anywhere). Each origin comes from
  * a VITE_* variable in production builds; development uses the local ports.
  */
 
-export type AppId = "accounts" | "tasks";
+export type AppId = "sso" | "tasks";
 
 export interface AppInfo {
   id: AppId;
@@ -24,11 +24,11 @@ const dev = Boolean(import.meta.env?.DEV);
 export function overbuiltApps(): AppInfo[] {
   return [
     {
-      id: "accounts",
+      id: "sso",
       name: "Accounts",
       description: "Your profile, devices and API tokens",
       icon: UserIcon,
-      url: runtimeConfig().accountsUrl,
+      url: runtimeConfig().ssoUrl,
     },
     {
       id: "tasks",

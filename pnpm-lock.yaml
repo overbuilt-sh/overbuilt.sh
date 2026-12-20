@@ -234,7 +234,7 @@ importers:
         specifier: 1.19.0
         version: 1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))
 
-  apps/accounts:
+  apps/sso:
     dependencies:
       '@overbuilt/runtime':
         specifier: workspace:*

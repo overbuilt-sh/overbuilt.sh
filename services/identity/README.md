@@ -1,6 +1,6 @@
 # identity
 
-Accounts shared by every Overbuilt app (accounts.overbuilt.sh): sign-up, sign-in with a password or an emailed code or link, email verification, password reset, sessions, scoped API tokens, and OAuth 2.1 for apps such as MCP clients. Other services authenticate requests by asking it who a token belongs to.
+Accounts shared by every Overbuilt app (sso.overbuilt.sh): sign-up, sign-in with a password or an emailed code or link, email verification, password reset, sessions, scoped API tokens, and OAuth 2.1 for apps such as MCP clients. Other services authenticate requests by asking it who a token belongs to.
 
 The API is defined in [`contracts/identity/v1`](../../contracts/identity/v1) and served under `/identity/v1`.
 
@@ -22,7 +22,7 @@ Each context lives in `src/contexts/<context>/` with `domain`, `application`, `i
 | --- | --- | --- | --- |
 | Session | `obs_…` | `ob_session` cookie: HttpOnly, SameSite=Lax, Secure outside local | 30 days, sliding |
 | API token | `obt_…` | `Authorization: Bearer` | Until revoked or its expiry |
-| Emailed link | `obl_…` | `?token=` in the accounts app's URL | 15 min (sign-in), 1 h (reset), 3 days (verify) |
+| Emailed link | `obl_…` | `?token=` in the SSO app's URL | 15 min (sign-in), 1 h (reset), 3 days (verify) |
 
 Only SHA-256 hashes of these are stored. Sign-in codes are six digits, work once, and stop after five wrong guesses. The same address gets at most one email of a kind a minute.
 
@@ -39,7 +39,7 @@ How MCP clients (Claude, Cursor, ...) connect. The issuer is the API's origin (`
    - Every client is public (`token_endpoint_auth_method: none`) and must use PKCE with S256.
    - Redirect URIs must be https, http on a loopback host (any port matches, per RFC 8252), or an app's own scheme.
 3. It sends the browser to `GET /identity/v1/oauth/authorize`.
-   - A valid request is parked for 15 minutes, and the browser goes to the accounts app's `/oauth/consent?request=obq_…`.
+   - A valid request is parked for 15 minutes, and the browser goes to the SSO app's `/oauth/consent?request=obq_…`.
    - Errors go back to the app's redirect URI, unless that URI is the problem; then they're shown here.
 4. On the consent page, the signed-in user sees the app and what it asked for (`scope` is permission ids). They choose policies, exactly like an API token's, and approve or deny.
    - Approving sends the browser back with a code (`oba_…`, one minute, once) plus `state` and `iss`.
@@ -47,7 +47,7 @@ How MCP clients (Claude, Cursor, ...) connect. The issuer is the API's origin (`
 5. The client exchanges the code at `POST /identity/v1/oauth/token`.
    - It gets an access token (`obt_…`, an API token, one hour) and a refresh token (`obr_…`, 30 days).
    - Refresh tokens rotate. Using one twice, or a code twice, revokes the whole connection, since it was likely stolen.
-6. `POST /identity/v1/oauth/revoke` (RFC 7009) gives a token up. Users disconnect apps under "Connected apps" in accounts (`GET`/`DELETE /identity/v1/connections`).
+6. `POST /identity/v1/oauth/revoke` (RFC 7009) gives a token up. Users disconnect apps under "Connected apps" in the SSO app (`GET`/`DELETE /identity/v1/connections`).
 
 These standard endpoints are form-encoded, so they're served by hand. The consent and connections routes are in the contract (`interface OAuth`).
 
@@ -59,7 +59,7 @@ Every setting is read from `IDENTITY_<SETTING>`, then `<SETTING>`.
 | --- | --- | --- |
 | `IDENTITY_DATABASE_URL` | required | Postgres |
 | `IDENTITY_PORT` | `7100` | Listen port |
-| `IDENTITY_PUBLIC_URL` | `http://localhost:5173` locally, else required | The accounts web app; emailed links point here |
+| `IDENTITY_PUBLIC_URL` | `http://localhost:5173` locally, else required | The SSO web app; emailed links point here |
 | `API_URL` | `http://localhost:<port>` locally, else required | Where clients reach the API; the OAuth issuer |
 | `RESEND_API_KEY` | required outside local | Sends email through Resend, for every service. Unset locally, email is logged instead |
 | `IDENTITY_MAIL_FROM` | `Overbuilt <accounts@overbuilt.sh>` | Sender |
