@@ -10,13 +10,17 @@ SERVICE_UPPER = $(shell printf '%s' '$(SERVICE)' | tr '[:lower:]' '[:upper:]')
 # plus local secrets from the gitignored .env (e.g. IDENTITY_RESEND_API_KEY). Only
 # `dev` and `run` load .env, so tests never use real secrets or send real email.
 SERVICE_ENV = if [ -f .env ]; then set -a; . ./.env; set +a; fi; APP_ENV=local $(SERVICE_UPPER)_DATABASE_URL=postgres://$(SERVICE):$(SERVICE)@localhost:$(DB_PORT)/$(SERVICE)
+# Every service, for the api binary that runs them all in one process.
+SERVICES := $(notdir $(patsubst %/Cargo.toml,%,$(wildcard services/*/Cargo.toml)))
+API_ENV = if [ -f .env ]; then set -a; . ./.env; set +a; fi; APP_ENV=local API_URL=http://localhost:7080 \
+	$(foreach s,$(SERVICES),$(shell printf '%s' '$(s)' | tr '[:lower:]' '[:upper:]')_DATABASE_URL=postgres://$(s):$(s)@localhost:$(DB_PORT)/$(s))
 # `make test SERVICE=x` tests one service; plain `make test` tests everything.
 CARGO_SCOPE = $(if $(SERVICE),-p $(SERVICE),--workspace)
 
 CONTRACT_SOURCES := $(shell find contracts -name '*.tsp' 2>/dev/null) onkt.toml
 
 .DEFAULT_GOAL := help
-.PHONY: help install contracts contracts-check db db-down db-shell dev run migrate test check fmt lint new-service image clean require-service
+.PHONY: help install contracts contracts-check db db-down db-shell dev run migrate api test check fmt lint new-service image clean require-service
 
 help: ## Show the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN { FS = ":.*## " } { printf "  %-16s %s\n", $$1, $$2 }'
@@ -64,6 +68,10 @@ dev: migrate ## Run a service locally, reloading on change if cargo-watch is ins
 run: migrate ## Run a service once, without reloading: make run SERVICE=tasks
 	$(SERVICE_ENV) cargo run -p $(SERVICE) -- serve
 
+api: contracts db ## Run every service in one process on :7080, as api.overbuilt.sh does, after migrating them all
+	$(API_ENV) cargo run -q -p api -- migrate
+	$(API_ENV) cargo run -p api -- serve
+
 test: contracts db ## Run tests (all, or one with SERVICE=x)
 	TEST_DATABASE_URL=$(TEST_DATABASE_URL) cargo test $(CARGO_SCOPE)
 
@@ -81,7 +89,8 @@ check: contracts-check lint test ## Everything CI runs
 new-service: ## Scaffold a service from templates/service: make new-service NAME=billing
 	@./scripts/new-service.sh "$(NAME)"
 
-image: require-service ## Build a service's arm64 image: make image SERVICE=tasks
+image: ## Build an arm64 image: make image SERVICE=tasks, or SERVICE=api for every service in one
+	@test -n "$(SERVICE)" || { echo "set SERVICE, e.g. make image SERVICE=api"; exit 2; }
 	docker build --platform linux/arm64 --build-arg SERVICE=$(SERVICE) -t overbuilt/$(SERVICE):dev .
 
 clean: ## Remove build output and generated code

@@ -5,7 +5,7 @@
 //!
 //! ```ignore
 //! fn main() -> anyhow::Result<()> {
-//!     kit::Platform::new("api", 7000).with::<identity::Identity>().with::<tasks::Tasks>().run()
+//!     kit::Platform::new("api", 7080).with::<identity::Identity>().with::<tasks::Tasks>().run()
 //! }
 //! ```
 
