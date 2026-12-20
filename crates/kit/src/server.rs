@@ -3,13 +3,14 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use axum::Router;
 use axum::extract::State;
-use axum::http::{HeaderName, Request, StatusCode};
+use axum::http::{HeaderName, HeaderValue, Method, Request, StatusCode, header};
 use axum::routing::get;
 use sqlx::PgPool;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tower::ServiceBuilder;
 use tower_http::catch_panic::CatchPanicLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::timeout::TimeoutLayer;
@@ -26,16 +27,24 @@ pub struct Context {
     pub db: PgPool,
 }
 
-/// The service's routes plus `/healthz`, `/readyz` and the shared middleware:
-/// request IDs, tracing, panic recovery, a timeout and a body size limit.
+/// The service's routes plus `/healthz`, `/readyz` and the shared middleware.
 pub async fn app<S: Service>(context: Context) -> Result<Router> {
     let routes = S::router(context.clone()).await?;
-    let health = Router::new()
+    Ok(with_middleware(routes.merge(health(vec![context.db.clone()])), &context.config))
+}
+
+/// `/healthz` (the process is up) and `/readyz` (every database answers).
+pub fn health(databases: Vec<PgPool>) -> Router {
+    Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/readyz", get(ready))
-        .with_state(context.db.clone());
+        .with_state(databases)
+}
 
-    Ok(routes.merge(health).layer(
+/// The middleware every server gets: request IDs, tracing, panic recovery, a
+/// timeout, a body size limit, and CORS when `cors_origins` is set.
+pub fn with_middleware(router: Router, config: &Config) -> Router {
+    let router = router.layer(
         ServiceBuilder::new()
             .layer(SetRequestIdLayer::new(REQUEST_ID, MakeRequestUuid))
             .layer(TraceLayer::new_for_http().make_span_with(|request: &Request<_>| {
@@ -48,23 +57,53 @@ pub async fn app<S: Service>(context: Context) -> Result<Router> {
             }))
             .layer(PropagateRequestIdLayer::new(REQUEST_ID))
             .layer(CatchPanicLayer::new())
-            .layer(TimeoutLayer::with_status_code(
-                StatusCode::REQUEST_TIMEOUT,
-                context.config.request_timeout,
-            ))
-            .layer(RequestBodyLimitLayer::new(context.config.body_limit_bytes)),
-    ))
+            .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, config.request_timeout))
+            .layer(RequestBodyLimitLayer::new(config.body_limit_bytes)),
+    );
+    if config.cors_origins.is_empty() {
+        router
+    } else {
+        router.layer(cors(&config.cors_origins))
+    }
 }
 
-/// Ready when the database answers.
-async fn ready(State(db): State<PgPool>) -> (StatusCode, &'static str) {
-    match sqlx::query("SELECT 1").execute(&db).await {
-        Ok(_) => (StatusCode::OK, "ok"),
-        Err(error) => {
+/// Credentialed CORS for the listed origins. `https://*.example.com` matches
+/// any subdomain of example.com over https, but not example.com itself.
+fn cors(origins: &[String]) -> CorsLayer {
+    let origins: Vec<String> = origins.to_vec();
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, _| {
+            origin
+                .to_str()
+                .is_ok_and(|origin| origins.iter().any(|allowed| origin_matches(allowed, origin)))
+        }))
+        .allow_credentials(true)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE])
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, REQUEST_ID])
+        .expose_headers([REQUEST_ID])
+        .max_age(Duration::from_secs(3600))
+}
+
+fn origin_matches(allowed: &str, origin: &str) -> bool {
+    match allowed.split_once("://*.") {
+        Some((scheme, domain)) => origin
+            .strip_prefix(scheme)
+            .and_then(|rest| rest.strip_prefix("://"))
+            .and_then(|host| host.strip_suffix(domain))
+            .is_some_and(|sub| sub.ends_with('.') && sub.len() > 1 && !sub[..sub.len() - 1].contains(['/', ':'])),
+        None => allowed == origin,
+    }
+}
+
+/// Ready when every database answers.
+async fn ready(State(databases): State<Vec<PgPool>>) -> (StatusCode, &'static str) {
+    for db in &databases {
+        if let Err(error) = sqlx::query("SELECT 1").execute(db).await {
             tracing::warn!(%error, "not ready: database unavailable");
-            (StatusCode::SERVICE_UNAVAILABLE, "database unavailable")
+            return (StatusCode::SERVICE_UNAVAILABLE, "database unavailable");
         }
     }
+    (StatusCode::OK, "ok")
 }
 
 pub async fn serve<S: Service>(config: Config) -> Result<()> {
@@ -77,7 +116,12 @@ pub async fn serve<S: Service>(config: Config) -> Result<()> {
         db,
     })
     .await?;
-    tracing::info!(service = S::NAME, addr = %listener.local_addr()?, environment = ?config.environment, "listening");
+    serve_router(listener, app, S::NAME, &config).await
+}
+
+/// Serves `app` on `listener` until Ctrl-C or SIGTERM.
+pub async fn serve_router(listener: TcpListener, app: Router, name: &str, config: &Config) -> Result<()> {
+    tracing::info!(service = name, addr = %listener.local_addr()?, environment = ?config.environment, "listening");
     axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await?;
     tracing::info!("stopped");
     Ok(())
@@ -130,4 +174,22 @@ pub async fn healthcheck(config: &Config) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::origin_matches;
+
+    #[test]
+    fn wildcard_origins_match_subdomains_only() {
+        let allowed = "https://*.overbuilt.sh";
+        assert!(origin_matches(allowed, "https://tasks.overbuilt.sh"));
+        assert!(origin_matches(allowed, "https://a.b.overbuilt.sh"));
+        assert!(!origin_matches(allowed, "https://overbuilt.sh"));
+        assert!(!origin_matches(allowed, "http://tasks.overbuilt.sh"));
+        assert!(!origin_matches(allowed, "https://evil-overbuilt.sh"));
+        assert!(!origin_matches(allowed, "https://overbuilt.sh.evil.com"));
+        assert!(origin_matches("http://localhost:5173", "http://localhost:5173"));
+        assert!(!origin_matches("http://localhost:5173", "http://localhost:5174"));
+    }
 }

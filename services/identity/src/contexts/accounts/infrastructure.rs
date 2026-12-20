@@ -1,8 +1,7 @@
 //! Adapters for the accounts ports: Postgres, argon2id, and email through Resend
 //! or, locally, the console.
 
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::OnceLock;
 
 use anyhow::Context as _;
 use argon2::Argon2;
@@ -230,81 +229,18 @@ fn dummy_hash() -> &'static str {
     })
 }
 
-/// Sends mail through Resend in production; locally, logs it and keeps it in
-/// memory so tests can read the codes and links.
+/// Email through kit's mailer: Resend, or locally the console.
 #[derive(Clone)]
-pub enum AnyMailer {
-    Resend(Arc<ResendMailer>),
-    Console,
-}
+pub struct KitMailer(pub kit::mail::Mailer);
 
-impl Mailer for AnyMailer {
+impl Mailer for KitMailer {
     async fn send(&self, mail: Mail) -> anyhow::Result<()> {
-        match self {
-            Self::Resend(resend) => resend.send(mail).await,
-            Self::Console => {
-                tracing::info!(to = %mail.to, subject = %mail.subject, "email (not sent: no Resend key)\n{}", mail.text);
-                outbox().lock().expect("outbox lock").push(SentMail {
-                    to: mail.to.to_string(),
-                    subject: mail.subject,
-                    text: mail.text,
-                });
-                Ok(())
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct SentMail {
-    pub to: String,
-    pub subject: String,
-    pub text: String,
-}
-
-fn outbox() -> &'static Mutex<Vec<SentMail>> {
-    static OUTBOX: OnceLock<Mutex<Vec<SentMail>>> = OnceLock::new();
-    OUTBOX.get_or_init(Mutex::default)
-}
-
-/// Mail the console mailer has "sent" to an address, oldest first.
-pub fn sent_to(address: &str) -> Vec<SentMail> {
-    let address = address.trim().to_lowercase();
-    outbox()
-        .lock()
-        .expect("outbox lock")
-        .iter()
-        .filter(|mail| mail.to == address)
-        .cloned()
-        .collect()
-}
-
-pub struct ResendMailer {
-    client: reqwest::Client,
-    api_key: String,
-    from: String,
-}
-
-impl ResendMailer {
-    pub fn new(api_key: String, from: String) -> anyhow::Result<Self> {
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).build()?;
-        Ok(Self { client, api_key, from })
-    }
-
-    async fn send(&self, mail: Mail) -> anyhow::Result<()> {
-        let response = self
-            .client
-            .post("https://api.resend.com/emails")
-            .bearer_auth(&self.api_key)
-            .json(&serde_json::json!({ "from": self.from, "to": [mail.to.as_str()], "subject": mail.subject, "text": mail.text }))
-            .send()
+        self.0
+            .send(kit::mail::Message {
+                to: mail.to.to_string(),
+                subject: mail.subject,
+                text: mail.text,
+            })
             .await
-            .context("Resend is unreachable")?;
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            anyhow::bail!("Resend refused the email ({status}): {body}");
-        }
-        Ok(())
     }
 }

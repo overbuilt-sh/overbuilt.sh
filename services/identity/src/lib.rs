@@ -13,7 +13,7 @@ use kit::Environment;
 use sqlx::migrate::Migrator;
 
 use contexts::accounts::application::Accounts;
-use contexts::accounts::infrastructure::{AnyMailer, Argon2Hasher, PgAccountStore, ResendMailer};
+use contexts::accounts::infrastructure::{Argon2Hasher, KitMailer, PgAccountStore};
 use contexts::sessions::application::Sessions;
 use contexts::sessions::infrastructure::PgSessionStore;
 use contexts::tokens::application::Tokens;
@@ -26,7 +26,7 @@ pub struct Identity;
 /// The composition root: each context's use cases wired to their adapters,
 /// shared by the interfaces.
 pub(crate) struct App {
-    pub accounts: Accounts<PgAccountStore, Argon2Hasher, AnyMailer>,
+    pub accounts: Accounts<PgAccountStore, Argon2Hasher, KitMailer>,
     pub sessions: Sessions<PgSessionStore>,
     pub tokens: Tokens<PgTokenStore>,
     pub settings: Settings,
@@ -57,16 +57,11 @@ impl kit::Service for Identity {
             None if local => "http://localhost:5173".into(),
             None => bail!("IDENTITY_PUBLIC_URL is required"),
         };
-        let mailer = match config.setting("RESEND_API_KEY") {
-            Some(key) => {
-                let from = config
-                    .setting("MAIL_FROM")
-                    .unwrap_or_else(|| "Overbuilt <accounts@overbuilt.sh>".into());
-                AnyMailer::Resend(Arc::new(ResendMailer::new(key, from)?))
-            }
-            None if local => AnyMailer::Console,
-            None => bail!("IDENTITY_RESEND_API_KEY is required outside local development"),
+        let mail_config = match config.setting("MAIL_FROM") {
+            Some(_) => config.clone(),
+            None => config.clone().with_setting("MAIL_FROM", "Overbuilt <accounts@overbuilt.sh>"),
         };
+        let mailer = KitMailer(kit::mail::Mailer::from_config(&mail_config)?);
 
         let app = Arc::new(App {
             accounts: Accounts::new(PgAccountStore::new(context.db.clone()), Argon2Hasher, mailer, public_url),
@@ -84,10 +79,4 @@ impl kit::Service for Identity {
             .merge(contexts::tokens::router(app.clone()))
             .merge(auth::router(app)))
     }
-}
-
-/// For tests: the email the local console mailer has "sent".
-#[doc(hidden)]
-pub mod testing {
-    pub use crate::contexts::accounts::infrastructure::{SentMail, sent_to};
 }

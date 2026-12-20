@@ -26,6 +26,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+kit.workspace = true
 kit-test.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true

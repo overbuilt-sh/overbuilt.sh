@@ -295,6 +295,7 @@ model IntrospectRequest {
 model Principal {
   user_id: string;
   email: string;
+  display_name: string;
   email_verified: boolean;
   kind: "session" | "api_token";
   credential_id: string;

@@ -3,7 +3,7 @@
 //! local console mailer, which these tests read the codes and links from.
 
 use identity::Identity;
-use identity::testing::sent_to;
+use kit::mail::sent_to;
 use kit_test::TestApp;
 use reqwest::{Client, Response};
 use serde_json::{Value, json};
@@ -581,4 +581,19 @@ async fn is_healthy_and_ready() {
     let app = TestApp::spawn::<Identity>().await;
     assert_eq!(app.get("/healthz").await.status(), 200);
     assert_eq!(app.get("/readyz").await.status(), 200);
+}
+
+#[tokio::test]
+async fn cookie_routes_only_take_json() {
+    let app = TestApp::spawn::<Identity>().await;
+    let body = json!({ "email": email(), "password": PASSWORD, "display_name": "Ada" }).to_string();
+    // What a cross-site form post can send.
+    let response = TestApp::client()
+        .post(app.url("/identity/v1/accounts"))
+        .header("content-type", "text/plain")
+        .body(body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 415);
 }

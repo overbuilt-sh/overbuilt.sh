@@ -35,7 +35,7 @@ pub fn router(app: Arc<App>) -> axum::Router {
 }
 
 async fn sign_up(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
-    let request = match auth::json_body::<SignUp>(&body, SignUp::validate) {
+    let request = match auth::json_body::<SignUp>(&headers, &body, SignUp::validate) {
         Ok(request) => request,
         Err(response) => return response,
     };

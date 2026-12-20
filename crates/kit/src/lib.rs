@@ -9,8 +9,11 @@
 //! }
 //! ```
 
+pub mod auth;
 pub mod config;
 pub mod db;
+pub mod mail;
+pub mod platform;
 pub mod server;
 pub mod telemetry;
 
@@ -20,6 +23,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 
 pub use config::{Config, Environment};
+pub use platform::Platform;
 pub use server::Context;
 
 /// A deployable backend. One implementation per crate in `services/`.
