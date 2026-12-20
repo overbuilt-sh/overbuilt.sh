@@ -301,7 +301,10 @@ function TableSkeleton({ columns }: { columns: number }) {
 }
 
 export function CellValue({ column, value }: { column: Column; value: unknown }) {
-  if (value === null || value === undefined || value === "") return <span className="ob-muted">—</span>;
+  if (value === null || value === undefined || value === "") {
+    // An empty expiry means it never expires, not that it's unknown.
+    return <span className="ob-muted">{column.kind === "date" && /^expires/.test(column.key) ? "Never" : "—"}</span>;
+  }
   switch (column.kind) {
     case "date":
       return (
@@ -313,8 +316,15 @@ export function CellValue({ column, value }: { column: Column; value: unknown })
       return value ? <Badge variant="success">Yes</Badge> : <Badge variant="outline">No</Badge>;
     case "enum":
       return <Badge variant="outline">{String(value)}</Badge>;
-    case "code":
-      return <code className="ob-schema-code">{String(value)}</code>;
+    case "code": {
+      const text = String(value);
+      // Long ids (UUIDs) are shortened; the full value is in the title and "Copy ID".
+      return (
+        <code className="ob-schema-code" title={text.length > 14 ? text : undefined}>
+          {text.length > 14 ? `${text.slice(0, 8)}…${text.slice(-4)}` : text}
+        </code>
+      );
+    }
     case "list": {
       const list = Array.isArray(value) ? value.map(String) : [];
       if (list.length === 0) return <span className="ob-muted">—</span>;
@@ -334,7 +344,11 @@ export function CellValue({ column, value }: { column: Column; value: unknown })
       return <span className="ob-muted">{`${n} ${n === 1 ? singular(column.label).toLowerCase() : column.label.toLowerCase()}`}</span>;
     }
     default:
-      return <span className="ob-schema-text">{String(value)}</span>;
+      return (
+        <span className="ob-schema-text" title={String(value).length > 40 ? String(value) : undefined}>
+          {String(value)}
+        </span>
+      );
   }
 }
 

@@ -48,6 +48,7 @@
   --border: var(--zinc-200);
   --border-strong: var(--zinc-300);
   --input: var(--zinc-200);
+  --input-background: var(--background);
   --ring: var(--zinc-400);
   --ring-offset: var(--background);
 
@@ -65,7 +66,7 @@
   --warning: #d97706;
   --warning-soft: #fffbeb;
   --warning-soft-border: #fde68a;
-  --warning-text: #b45309;
+  --warning-text: #92400e;
   --info: #2563eb;
   --info-soft: #eff6ff;
   --info-soft-border: #bfdbfe;
@@ -122,7 +123,7 @@
     color-scheme: dark;
     --background: var(--zinc-950);
     --foreground: var(--zinc-50);
-    --card: #0c0c0e;
+    --card: #0e0e10;
     --card-foreground: var(--zinc-50);
     --popover: #111113;
     --popover-foreground: var(--zinc-50);
@@ -137,9 +138,10 @@
     --secondary-foreground: var(--zinc-50);
     --accent: var(--zinc-800);
     --accent-foreground: var(--zinc-50);
-    --border: var(--zinc-800);
+    --border: #232327;
     --border-strong: var(--zinc-700);
-    --input: var(--zinc-800);
+    --input: #2c2c31;
+    --input-background: rgb(39 39 42 / 0.3);
     --ring: var(--zinc-500);
     --destructive: #dc2626;
     --destructive-hover: #ef4444;
@@ -170,7 +172,7 @@
   color-scheme: dark;
   --background: var(--zinc-950);
   --foreground: var(--zinc-50);
-  --card: #0c0c0e;
+  --card: #0e0e10;
   --card-foreground: var(--zinc-50);
   --popover: #111113;
   --popover-foreground: var(--zinc-50);
@@ -185,9 +187,10 @@
   --secondary-foreground: var(--zinc-50);
   --accent: var(--zinc-800);
   --accent-foreground: var(--zinc-50);
-  --border: var(--zinc-800);
+  --border: #232327;
   --border-strong: var(--zinc-700);
-  --input: var(--zinc-800);
+  --input: #2c2c31;
+  --input-background: rgb(39 39 42 / 0.3);
   --ring: var(--zinc-500);
   --destructive: #dc2626;
   --destructive-hover: #ef4444;

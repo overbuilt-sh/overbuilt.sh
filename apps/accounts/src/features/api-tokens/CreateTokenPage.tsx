@@ -348,7 +348,7 @@ function ResourcePicker({
             ) : null}
             <Input
               aria-label="Resource ID"
-              placeholder={activeType ? `${activeType}:<id> or just the id` : "tasks.project:<id>"}
+              placeholder={types.length > 1 ? "ID, e.g. 0193abcd" : activeType ? `${activeType} ID, e.g. 0193abcd` : "tasks.project:<id>"}
               value={value}
               onChange={(e) => setValue(e.currentTarget.value)}
               onKeyDown={(e) => {
@@ -374,7 +374,7 @@ function ResourcePicker({
             <ul className="tokens-resource-list" aria-label="Selected resources">
               {policy.resources.map((r) => (
                 <li key={r}>
-                  <code>{r}</code>
+                  <code title={r}>{r}</code>
                   <Button variant="ghost" size="icon-sm" aria-label={`Remove ${r}`} onClick={() => onChange({ resources: policy.resources.filter((x) => x !== r) })}>
                     <XIcon />
                   </Button>

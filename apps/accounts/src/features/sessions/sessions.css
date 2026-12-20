@@ -49,6 +49,10 @@
   font-size: 0.8125rem;
 }
 
+.sessions-meta span + span::before {
+  content: " · ";
+}
+
 .sessions-revoke {
   color: var(--destructive-text);
 }
@@ -58,10 +62,21 @@
   background: var(--destructive-soft);
 }
 
-@media (max-width: 480px) {
+@media (max-width: 560px) {
   .sessions-item {
     flex-wrap: wrap;
+    align-items: flex-start;
     padding: var(--space-4);
+    gap: var(--space-3) var(--space-4);
+  }
+  .sessions-body {
+    flex: 1 1 calc(100% - 2.5rem - var(--space-4));
+  }
+  .sessions-meta span {
+    display: block;
+  }
+  .sessions-meta span + span::before {
+    content: none;
   }
   .sessions-item > .ob-button {
     margin-left: calc(2.5rem + var(--space-4));

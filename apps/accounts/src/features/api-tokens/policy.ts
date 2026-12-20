@@ -132,10 +132,18 @@ export function permissionLabels(ids: string[], catalog: Permission[] | undefine
   return ids.map((id) => byId.get(id) ?? id);
 }
 
-/** "All resources", "1 resource", "3 resources" for a token's policies. */
+/**
+ * What a token's policies cover: "All resources", "2 resources", or, when
+ * some policies are limited and others aren't, "All resources or 1 resource,
+ * by policy", so a limited policy is never summarized as unlimited.
+ */
 export function resourceSummary(policies: Policy[] | undefined): string {
-  const resources = (policies ?? []).flatMap((p) => p.resources ?? []);
-  if (resources.includes(ALL_RESOURCES)) return "All resources";
-  const n = new Set(resources).size;
-  return `${n} ${n === 1 ? "resource" : "resources"}`;
+  const list = policies ?? [];
+  const isAll = (p: Policy) => (p.resources ?? []).includes(ALL_RESOURCES);
+  const specific = new Set(list.filter((p) => !isAll(p)).flatMap((p) => p.resources ?? []));
+  const n = specific.size;
+  const count = `${n} ${n === 1 ? "resource" : "resources"}`;
+  if (list.length > 0 && list.every(isAll)) return "All resources";
+  if (list.some(isAll)) return `All resources or ${count}, by policy`;
+  return count;
 }

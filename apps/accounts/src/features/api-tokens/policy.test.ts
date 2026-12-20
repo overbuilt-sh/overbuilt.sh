@@ -60,5 +60,6 @@ describe("token policy builder", () => {
   it("summarizes resources", () => {
     expect(resourceSummary([{ permissions: [], resources: ["*"] }])).toBe("All resources");
     expect(resourceSummary([{ permissions: [], resources: ["a:1"] }, { permissions: [], resources: ["a:1", "a:2"] }])).toBe("2 resources");
+    expect(resourceSummary([{ permissions: [], resources: ["a:1"] }, { permissions: [], resources: ["*"] }])).toBe("All resources or 1 resource, by policy");
   });
 });

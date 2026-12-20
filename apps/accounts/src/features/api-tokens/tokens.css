@@ -91,14 +91,11 @@
 .tokens-perm-group {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--card);
 }
 
-.tokens-perm-groups[data-error="true"] .tokens-perm-group {
-  border-color: var(--destructive-soft-border);
+.tokens-perm-group + .tokens-perm-group {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
 }
 
 .tokens-perm-group-head {
@@ -155,8 +152,9 @@
 }
 
 .tokens-scope-option:has(input:checked) {
-  border-color: var(--foreground);
-  box-shadow: 0 0 0 1px var(--foreground);
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--accent) 50%, var(--card));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent);
 }
 
 .tokens-scope-option:has(input:focus-visible) {
@@ -237,8 +235,9 @@
 
 .tokens-expiry {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 16rem));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: var(--space-4);
+  max-width: 34rem;
 }
 
 .tokens-actions {
@@ -264,6 +263,12 @@
 
 @media (max-width: 480px) {
   .tokens-policy {
-    padding: var(--space-3);
+    padding: var(--space-4) var(--space-3);
+  }
+  .tokens-actions {
+    flex-direction: column-reverse;
+  }
+  .tokens-actions > * {
+    width: 100%;
   }
 }

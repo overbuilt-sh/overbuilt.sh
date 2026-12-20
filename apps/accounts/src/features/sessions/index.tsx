@@ -39,7 +39,7 @@ function SessionsPage() {
     try {
       await sessions.revokeSession({ id: target.id ?? "" });
       await queryClient.invalidate(SESSIONS_KEY);
-      toast.success("Session revoked", `${describeUserAgent(target.userAgent).label} is signed out.`);
+      toast.success("Session revoked", "That device has been signed out.");
     } catch (err) {
       toast.error("Couldn't revoke the session", errorMessage(err));
       throw err;
@@ -131,8 +131,8 @@ function SessionsPage() {
                       ) : null}
                     </p>
                     <p className="sessions-meta">
-                      {s.current ? "Active now" : s.lastSeenAt ? <span title={formatDateTime(s.lastSeenAt)}>Last active {formatRelative(s.lastSeenAt)}</span> : null}
-                      {s.createdAt ? <span> · Signed in {formatDateTime(s.createdAt)}</span> : null}
+                      {s.current ? <span>Active now</span> : s.lastSeenAt ? <span title={formatDateTime(s.lastSeenAt)}>Last active {formatRelative(s.lastSeenAt)}</span> : null}
+                      {s.createdAt ? <span>Signed in {formatDateTime(s.createdAt)}</span> : null}
                     </p>
                   </div>
                   {s.current ? (
@@ -141,7 +141,7 @@ function SessionsPage() {
                       Sign out
                     </Button>
                   ) : (
-                    <Button variant="ghost" size="sm" className="sessions-revoke" onClick={() => setRevoking(s)}>
+                    <Button variant="outline" size="sm" className="sessions-revoke" onClick={() => setRevoking(s)}>
                       Revoke
                     </Button>
                   )}
@@ -156,7 +156,11 @@ function SessionsPage() {
         open={revoking !== null}
         onOpenChange={(open) => !open && setRevoking(null)}
         title="Revoke this session?"
-        description={revoking ? `${describeUserAgent(revoking.userAgent).label} will be signed out right away.` : undefined}
+        description={
+          revoking
+            ? `${describeUserAgent(revoking.userAgent).label}${revoking.lastSeenAt ? `, last active ${formatRelative(revoking.lastSeenAt)},` : ""} will be signed out right away.`
+            : undefined
+        }
         confirmLabel="Revoke"
         onConfirm={() => (revoking ? revoke(revoking) : undefined)}
       />

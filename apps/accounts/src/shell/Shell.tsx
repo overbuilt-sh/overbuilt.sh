@@ -251,7 +251,7 @@ function ThemeToggle() {
       align="end"
       label="Theme"
       trigger={
-        <Button variant="ghost" size="icon" aria-label={`Theme: ${current.label}`}>
+        <Button variant="ghost" size="icon" aria-label={`Theme: ${current.label}`} title={`Theme: ${current.label}`}>
           {current.icon}
         </Button>
       }

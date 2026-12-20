@@ -95,7 +95,7 @@
 
 .ob-schema-text {
   display: inline-block;
-  max-width: 22rem;
+  max-width: 16rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
