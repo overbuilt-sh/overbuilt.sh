@@ -31,6 +31,7 @@ Local Postgres runs on port 5440 (`compose.yaml`). Each service has its own data
 - **Nothing generated is committed.** `gen/` is gitignored; `make` targets, CI and the Dockerfile generate it. Never commit generated code or hand-edit it.
 - Interfaces have no `@route`: the path comes from the directory, so `contracts/tasks/v1` serves under `/tasks/v1` and routes can't collide across services.
 - Give each bounded context its own TypeSpec interface. Each gets its own generated trait and router, which that context's `interface` layer implements.
+- CI fails a pull request that breaks an API compared with `main` (`onkt compat`). Prefer adding a `v2`, or adding fields and routes. For a deliberate break, such as an API nothing uses yet, label the pull request `breaking-api` and say why in its description.
 - The `contracts` crate includes `gen/rust`; it fails to build with a clear message if `make contracts` hasn't run.
 
 ## Services are domain-driven
