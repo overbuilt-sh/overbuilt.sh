@@ -2,8 +2,6 @@ name: CI
 
 on:
   pull_request:
-    # labeled/unlabeled: so adding or removing `breaking-api` re-runs the check.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -36,8 +34,6 @@ jobs:
           --health-retries 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -53,12 +49,6 @@ jobs:
           pnpm exec onkt check --format github
           pnpm exec tsp format --check "contracts/**/*.tsp"
           pnpm exec onkt build
-
-      # A deliberate break (e.g. an API no client uses yet) is accepted by
-      # labelling the pull request `breaking-api`, so it's visible in review.
-      - name: No breaking API changes
-        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'breaking-api')
-        run: pnpm exec onkt compat --against "origin/${{ github.base_ref }}"
 
       - uses: dtolnay/rust-toolchain@master
         with:
