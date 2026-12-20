@@ -2,6 +2,7 @@ SHELL := /bin/sh
 
 SERVICE ?=
 NAME ?=
+APP ?=
 
 DB_PORT := 5440
 TEST_DATABASE_URL ?= postgres://postgres:postgres@localhost:$(DB_PORT)/postgres
@@ -20,7 +21,8 @@ CARGO_SCOPE = $(if $(SERVICE),-p $(SERVICE),--workspace)
 CONTRACT_SOURCES := $(shell find contracts -name '*.tsp' 2>/dev/null) onkt.toml
 
 .DEFAULT_GOAL := help
-.PHONY: help install contracts contracts-check db db-down db-shell dev run migrate api test check fmt lint new-service image clean require-service
+.PHONY: help install contracts contracts-check db db-down db-shell dev run migrate api test check fmt lint new-service image clean require-service \
+	web-dev web-check web-build web-test require-app
 
 help: ## Show the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN { FS = ":.*## " } { printf "  %-16s %s\n", $$1, $$2 }'
@@ -84,7 +86,29 @@ lint: contracts ## Check formatting and clippy, warnings as errors
 	pnpm exec tsp format --check "contracts/**/*.tsp"
 	cargo clippy --workspace --all-targets -- -D warnings
 
-check: contracts-check lint test ## Everything CI runs
+check: contracts-check lint test web-check ## Everything CI runs
+
+# Frontends: pnpm workspace packages in packages/ (shared) and apps/ (deployable).
+# They import the generated TypeScript clients and OpenAPI documents from gen/,
+# so every target generates contracts first.
+
+require-app:
+	@test -n "$(APP)" || { echo "set APP, e.g. make $(MAKECMDGOALS) APP=accounts"; exit 2; }
+	@test -f apps/$(APP)/package.json || { echo "no app named $(APP) in apps/"; exit 2; }
+
+web-dev: require-app contracts ## Run a frontend's dev server (APIs proxied to local services): make web-dev APP=accounts
+	pnpm --filter ./apps/$(APP) dev
+
+web-test: contracts ## Run every frontend package's unit tests
+	pnpm -r --if-present test
+
+web-check: contracts ## Typecheck, test and build every frontend package
+	pnpm -r --if-present typecheck
+	pnpm -r --if-present test
+	pnpm -r --if-present build
+
+web-build: contracts ## Build every app as a static site into apps/<app>/dist (set VITE_API_URL and friends for production)
+	pnpm --filter "./apps/*" build
 
 new-service: ## Scaffold a service from templates/service: make new-service NAME=billing
 	@./scripts/new-service.sh "$(NAME)"
