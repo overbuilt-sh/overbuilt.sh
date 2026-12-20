@@ -53,6 +53,15 @@ One account for every Overbuilt app, in its own `identity` service.
 - **No UI library.** Our own primitives and theme in `packages/ui`, visually close
   to shadcn (neutral palette, subtle borders, light and dark via CSS variables),
   with accessibility built in.
+- **Static sites on Cloudflare Pages, APIs on one origin.** Each app
+  (accounts.overbuilt.sh, tasks.overbuilt.sh, ...) is a plain SPA build; every
+  service is served from `https://api.overbuilt.sh/<service>/v1`. Calls are
+  cross-origin but same-site: the session cookie is on `.overbuilt.sh` with
+  `SameSite=Lax`, clients send `credentials: "include"`, and the API answers
+  credentialed CORS for `*.overbuilt.sh`. The API origin is `VITE_API_URL` at
+  build time; unset, it's same-origin through the Vite dev proxy.
+- **Our own router and data hooks**, small enough to read in one sitting, rather
+  than react-router and TanStack Query.
 
 ## Backend
 

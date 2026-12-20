@@ -4,7 +4,7 @@ Guidance for coding agents working in this repository. `CLAUDE.md` imports this 
 
 ## What this is
 
-The Overbuilt monorepo: Rust backends in `services/`, their APIs as TypeSpec in `contracts/`, and (soon) frontends built from features in `apps/` on shared packages in `packages/`. Infrastructure lives in its own repository, `overbuilt-sh/infrastructure`.
+The Overbuilt monorepo: Rust backends in `services/`, their APIs as TypeSpec in `contracts/`, and frontends built from features in `apps/` on shared packages in `packages/`. Infrastructure lives in its own repository, `overbuilt-sh/infrastructure`.
 
 ## Commands
 
@@ -18,6 +18,9 @@ make migrate SERVICE=tasks
 make new-service NAME=billing # scaffold a service and its contract from templates/service
 make image SERVICE=tasks      # arm64 container image
 make db / db-down / db-shell SERVICE=tasks
+make web-dev APP=accounts     # a frontend's dev server, APIs proxied to the local services
+make web-check                # typecheck, test and build every frontend package (CI runs this)
+make web-build                # static builds into apps/<app>/dist
 ```
 
 Local Postgres runs on port 5440 (`compose.yaml`). Each service has its own database and login role, both named after the service, created by `make db`.
@@ -62,10 +65,33 @@ Keep invariants in the domain, so a value that exists is valid. Validation in th
 
 If two services need the same code, it goes in `kit`. Services never depend on each other.
 
+## Frontends
+
+pnpm workspace packages, React 19, TypeScript strict, Vite, vitest. Dependencies are pinned once in the `catalog:` of `pnpm-workspace.yaml`; keep them few, and look up current versions rather than guessing.
+
+```
+packages/ui/          @overbuilt/ui: tokens (CSS custom properties, light/dark), base styles, icons, primitives
+packages/runtime/     @overbuilt/runtime: defineFeature/createApp, router, useQuery/useMutation, session, schema-driven UI
+apps/<app>/src/
+├── main.tsx          createApp({ name, features, shell }).mount()
+├── api.ts            the generated clients this app uses, built with createClient()
+├── shell/            the app's chrome: layouts, nav, user menu
+└── features/<name>/  one directory per feature: its pages, state, API calls and styles
+```
+
+- **Organize by feature, never by page.** A feature is `defineFeature({ id, routes, nav, auth, layout, slots })`; it owns its UI, state and API calls. An app is the list in `features/index.ts`. Features don't import each other; shared UI goes in `packages/ui`, shared behavior in `packages/runtime`.
+- **No UI libraries.** Build on `@overbuilt/ui`; add a primitive there (accessible, keyboard-friendly, both themes) rather than styling one-offs. Plain CSS with the tokens; class names are `ob-*` in the design system and feature-prefixed in apps.
+- **Generated code stays generated.** Import clients as `@contracts/<service>/v1/client` and OpenAPI documents through the `@openapi` alias with `import.meta.glob`; both resolve into `gen/`. Build every client with `createClient(XClient)`, which applies `VITE_API_URL` and `credentials: "include"`; never `new XClient(...)` or bare `fetch` to an API.
+- **APIs are same-origin in development** (the Vite proxy) and on `VITE_API_URL` in production. Sign-in redirects go through `signInUrl()`, and `?return_to=` is honoured only for localhost and `*.overbuilt.sh` (`isAllowedReturnTo`).
+- **Schema-driven first.** `featuresFromOpenApi(docs, options)` derives a feature per contract interface: list GETs become tables, POST/PATCH forms built from the JSON schema, DELETE `/{id}` row actions. Use `overrides` (by operation id: `false` or a component) and hand-written features (reusing a derived feature's id replaces it) where the generic UI isn't enough.
+- Query keys start with the service: `["identity", "tokens"]` for hand-written features; derived views use `["api", "identity", ...]`, and their mutations invalidate both.
+- Every screen needs loading, empty and error states, labels and focus handling, and no horizontal scroll at 390px.
+
 ## Tests
 
 - Unit tests sit beside the code, especially in `domain`.
 - `tests/api.rs` drives the real router over HTTP with `kit_test::TestApp::spawn::<Service>()`, which gives each test a fresh migrated database (dropped afterwards) in the Postgres at `TEST_DATABASE_URL` (default `localhost:5440`, started by `make test`).
+- Frontend unit tests are `*.test.ts` beside the code (vitest), especially for pure logic such as the schema-to-form mapping.
 - Run the tests for everything you touched before calling a change done.
 
 ## Style

@@ -11,3 +11,6 @@ node_modules/
 # Local
 .env
 .DS_Store
+
+# Frontend builds
+dist/
