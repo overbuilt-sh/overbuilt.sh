@@ -1079,6 +1079,8 @@
 /* ---------- Table ---------- */
 
 .ob-table-wrap {
+  /* A containing block, so absolutely positioned content (sr-only labels) scrolls with the table instead of widening the page. */
+  position: relative;
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;

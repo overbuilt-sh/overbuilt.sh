@@ -194,14 +194,20 @@ export function fieldFromSchema(name: string, raw: JsonSchema, required: boolean
   }
 }
 
-/** The fields of an object schema, in property order, skipping readOnly properties. */
+/**
+ * The fields of an object schema, skipping readOnly properties. Required
+ * fields come first, otherwise property order is kept: generated documents
+ * often list properties alphabetically, and a form should lead with what it
+ * needs.
+ */
 export function fieldsFromSchema(schema: JsonSchema | undefined, doc?: OpenApiDocument, depth = 0): FieldSpec[] {
   if (!schema) return [];
   const s = doc ? resolveSchema(schema, doc) : schema;
   const required = new Set(s.required ?? []);
-  return Object.entries(s.properties ?? {})
+  const fields = Object.entries(s.properties ?? {})
     .filter(([, prop]) => !(doc ? resolveSchema(prop, doc) : prop).readOnly)
     .map(([name, prop]) => fieldFromSchema(name, prop, required.has(name), doc, depth));
+  return [...fields.filter((f) => f.required), ...fields.filter((f) => !f.required)];
 }
 
 /* ---------- Values ---------- */

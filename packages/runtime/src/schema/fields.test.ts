@@ -156,6 +156,11 @@ describe("fieldsFromSchema", () => {
     ]);
   });
 
+  it("puts required fields first", () => {
+    const fields = fieldsFromSchema({ type: "object", properties: { a: { type: "string" }, b: { type: "string" }, c: { type: "string" } }, required: ["c"] });
+    expect(fields.map((f) => f.name)).toEqual(["c", "a", "b"]);
+  });
+
   it("skips readOnly properties", () => {
     const fields = fieldsFromSchema({ type: "object", properties: { id: { type: "string", readOnly: true }, name: { type: "string" } } });
     expect(fields.map((f) => f.name)).toEqual(["name"]);

@@ -142,9 +142,9 @@ describe.skipIf(!existsSync(tokensPath))("identity contract", () => {
     expect(tokenResource.remove?.op.id).toBe("Tokens_revokeToken");
     const body = operationFields(tokenResource.create!).body;
     expect(body.map((f) => [f.name, f.kind])).toEqual([
-      ["expires_at", "text"],
       ["name", "text"],
       ["policies", "object-list"],
+      ["expires_at", "text"],
     ]);
   });
 
