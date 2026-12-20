@@ -1,0 +1,25 @@
+{
+  // Shared by every frontend package. Generated contract clients are imported
+  // as @contracts/<service>/v1/client from gen/ts (never committed: run
+  // `make contracts`).
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["vite/client"],
+    "paths": {
+      "@contracts/*": ["./gen/ts/*"]
+    }
+  }
+}
