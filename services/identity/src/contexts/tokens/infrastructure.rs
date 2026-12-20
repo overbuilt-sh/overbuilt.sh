@@ -39,6 +39,7 @@ struct TokenRow {
     expires_at: Option<DateTime<Utc>>,
     last_used_at: Option<DateTime<Utc>>,
     revoked_at: Option<DateTime<Utc>>,
+    grant_id: Option<Uuid>,
 }
 
 impl TokenRow {
@@ -61,12 +62,13 @@ impl TokenRow {
             expires_at: self.expires_at,
             last_used_at: self.last_used_at,
             revoked_at: self.revoked_at,
+            grant_id: self.grant_id,
         })
     }
 }
 
 const COLUMNS: &str =
-    "SELECT id, user_id, name, prefix, token_hash, policies, created_at, expires_at, last_used_at, revoked_at FROM api_tokens";
+    "SELECT id, user_id, name, prefix, token_hash, policies, created_at, expires_at, last_used_at, revoked_at, grant_id FROM api_tokens";
 
 impl TokenStore for PgTokenStore {
     async fn insert(&self, token: &ApiToken) -> anyhow::Result<()> {
@@ -79,8 +81,8 @@ impl TokenStore for PgTokenStore {
             })
             .collect();
         sqlx::query(
-            "INSERT INTO api_tokens (id, user_id, name, prefix, token_hash, policies, created_at, expires_at, last_used_at, revoked_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            "INSERT INTO api_tokens (id, user_id, name, prefix, token_hash, policies, created_at, expires_at, last_used_at, revoked_at, grant_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         )
         .bind(token.id)
         .bind(token.user_id.as_uuid())
@@ -92,6 +94,7 @@ impl TokenStore for PgTokenStore {
         .bind(token.expires_at)
         .bind(token.last_used_at)
         .bind(token.revoked_at)
+        .bind(token.grant_id)
         .execute(&self.db)
         .await?;
         Ok(())
@@ -99,7 +102,7 @@ impl TokenStore for PgTokenStore {
 
     async fn active_for(&self, user_id: UserId, now: DateTime<Utc>) -> anyhow::Result<Vec<ApiToken>> {
         let rows: Vec<TokenRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "{COLUMNS} WHERE user_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) ORDER BY created_at DESC"
+            "{COLUMNS} WHERE user_id = $1 AND grant_id IS NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) ORDER BY created_at DESC"
         )))
         .bind(user_id.as_uuid())
         .bind(now)
@@ -133,5 +136,22 @@ impl TokenStore for PgTokenStore {
             .execute(&self.db)
             .await?;
         Ok(())
+    }
+
+    async fn revoke_for_grant(&self, grant_id: Uuid, now: DateTime<Utc>) -> anyhow::Result<()> {
+        sqlx::query("UPDATE api_tokens SET revoked_at = $2 WHERE grant_id = $1 AND revoked_at IS NULL")
+            .bind(grant_id)
+            .bind(now)
+            .execute(&self.db)
+            .await?;
+        Ok(())
+    }
+
+    async fn grant_last_used(&self, grant_id: Uuid) -> anyhow::Result<Option<DateTime<Utc>>> {
+        let (last,): (Option<DateTime<Utc>>,) = sqlx::query_as("SELECT max(last_used_at) FROM api_tokens WHERE grant_id = $1")
+            .bind(grant_id)
+            .fetch_one(&self.db)
+            .await?;
+        Ok(last)
     }
 }

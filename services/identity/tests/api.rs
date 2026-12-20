@@ -597,3 +597,398 @@ async fn cookie_routes_only_take_json() {
         .unwrap();
     assert_eq!(response.status(), 415);
 }
+
+// OAuth: an app (here, a pretend MCP client on a loopback port) gets the user's
+// consent and tokens limited to what they allowed.
+
+const REDIRECT: &str = "http://127.0.0.1:33418/callback";
+
+fn pkce() -> (String, String) {
+    use base64::Engine as _;
+    use sha2::Digest as _;
+    let verifier = format!("verifier-{}-{}", uuid::Uuid::now_v7().simple(), uuid::Uuid::now_v7().simple());
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
+    (verifier, challenge)
+}
+
+/// A client that doesn't follow redirects, to read where they point.
+fn no_redirects() -> Client {
+    Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap()
+}
+
+/// The value of `key` in a URL's query.
+fn query_param(url: &str, key: &str) -> Option<String> {
+    let query = url.split_once('?')?.1;
+    query.split('&').find_map(|pair| {
+        let (k, v) = pair.split_once('=')?;
+        (k == key).then(|| v.replace("%20", " ").replace("%3A", ":").replace("%2F", "/"))
+    })
+}
+
+async fn register_client(app: &TestApp) -> String {
+    let response = post(
+        app,
+        &TestApp::client(),
+        "/identity/v1/oauth/register",
+        json!({ "client_name": "Pretend MCP", "redirect_uris": [REDIRECT], "token_endpoint_auth_method": "none" }),
+    )
+    .await;
+    assert_eq!(response.status(), 201);
+    json(response).await["client_id"].as_str().unwrap().to_owned()
+}
+
+/// Runs authorize, and returns the consent request's id from the redirect.
+async fn start_authorization(app: &TestApp, client_id: &str, challenge: &str) -> String {
+    let url = format!(
+        "/identity/v1/oauth/authorize?response_type=code&client_id={client_id}&redirect_uri={REDIRECT}&code_challenge={challenge}\
+         &code_challenge_method=S256&state=st4te&scope=tasks.tasks.read%20tasks.tasks.edit%20nonsense.scope"
+    );
+    let response = no_redirects().get(app.url(&url)).send().await.unwrap();
+    assert_eq!(response.status(), 303, "{}", response.text().await.unwrap());
+    let location = response.headers()["location"].to_str().unwrap().to_owned();
+    assert!(
+        location.starts_with("http://localhost:5173/oauth/consent?request=obq_"),
+        "{location}"
+    );
+    query_param(&location, "request").unwrap()
+}
+
+async fn exchange(app: &TestApp, form: &[(&str, &str)]) -> Response {
+    TestApp::client()
+        .post(app.url("/identity/v1/oauth/token"))
+        .form(form)
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn introspect(app: &TestApp, token: &str) -> Value {
+    json(post(app, &TestApp::client(), "/identity/v1/introspect", json!({ "token": token })).await).await
+}
+
+#[tokio::test]
+async fn publishes_oauth_metadata() {
+    let app = TestApp::spawn::<Identity>().await;
+    let metadata = json(get(&app, &TestApp::client(), "/.well-known/oauth-authorization-server").await).await;
+    let issuer = metadata["issuer"].as_str().unwrap();
+    assert!(issuer.starts_with("http://localhost:"));
+    assert_eq!(metadata["token_endpoint"], format!("{issuer}/identity/v1/oauth/token"));
+    assert_eq!(metadata["code_challenge_methods_supported"], json!(["S256"]));
+    assert!(
+        metadata["scopes_supported"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("tasks.tasks.edit"))
+    );
+}
+
+#[tokio::test]
+async fn an_app_connects_with_consent_and_gets_scoped_tokens() {
+    let app = TestApp::spawn::<Identity>().await;
+    let (browser, _) = signed_up(&app).await;
+    let client_id = register_client(&app).await;
+    let (verifier, challenge) = pkce();
+    let request_id = start_authorization(&app, &client_id, &challenge).await;
+
+    // The consent page shows who's asking and for what; unknown scopes are dropped.
+    let pending = json(get(&app, &browser, &format!("/identity/v1/oauth/requests/{request_id}")).await).await;
+    assert_eq!(pending["client"]["name"], "Pretend MCP");
+    assert_eq!(pending["redirect_host"], "127.0.0.1:33418");
+    assert_eq!(pending["requested_permissions"], json!(["tasks.tasks.read", "tasks.tasks.edit"]));
+    // Only the signed-in user can see it.
+    assert_eq!(
+        get(&app, &TestApp::client(), &format!("/identity/v1/oauth/requests/{request_id}"))
+            .await
+            .status(),
+        401
+    );
+
+    // The user allows less than was asked: reading one project.
+    let approved = post(
+        &app,
+        &browser,
+        &format!("/identity/v1/oauth/requests/{request_id}/approve"),
+        json!({ "policies": [{ "permissions": ["tasks.tasks.read"], "resources": ["tasks.project:abc"] }] }),
+    )
+    .await;
+    assert_eq!(approved.status(), 200);
+    let redirect_to = json(approved).await["redirect_to"].as_str().unwrap().to_owned();
+    assert!(redirect_to.starts_with(REDIRECT));
+    assert_eq!(query_param(&redirect_to, "state").as_deref(), Some("st4te"));
+    let code = query_param(&redirect_to, "code").unwrap();
+    // It can't be answered twice.
+    assert_eq!(
+        post(&app, &browser, &format!("/identity/v1/oauth/requests/{request_id}/deny"), json!({}))
+            .await
+            .status(),
+        404
+    );
+
+    // The wrong verifier gets nothing; the right one gets tokens.
+    let (wrong_verifier, _) = pkce();
+    let wrong = exchange(
+        &app,
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", &code),
+            ("client_id", &client_id),
+            ("code_verifier", &wrong_verifier),
+        ],
+    )
+    .await;
+    assert_eq!(wrong.status(), 400);
+    assert_eq!(json(wrong).await["error"], "invalid_grant");
+    let form = [
+        ("grant_type", "authorization_code"),
+        ("code", code.as_str()),
+        ("client_id", client_id.as_str()),
+        ("code_verifier", verifier.as_str()),
+        ("redirect_uri", REDIRECT),
+    ];
+    let issued = exchange(&app, &form).await;
+    assert_eq!(issued.status(), 200);
+    assert_eq!(issued.headers()["cache-control"], "no-store");
+    let tokens = json(issued).await;
+    assert_eq!(
+        (tokens["token_type"].as_str(), tokens["scope"].as_str()),
+        (Some("Bearer"), Some("tasks.tasks.read"))
+    );
+    let access = tokens["access_token"].as_str().unwrap().to_owned();
+    let refresh = tokens["refresh_token"].as_str().unwrap().to_owned();
+    assert!(access.starts_with("obt_") && refresh.starts_with("obr_"));
+    // The access token carries exactly what the user allowed.
+    let seen = introspect(&app, &access).await;
+    assert_eq!(seen["active"], true);
+    assert_eq!(
+        seen["principal"]["policies"],
+        json!([{ "permissions": ["tasks.tasks.read"], "resources": ["tasks.project:abc"] }])
+    );
+    // It isn't listed among the user's own API tokens.
+    assert!(
+        json(get(&app, &browser, "/identity/v1/tokens").await).await["tokens"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    );
+
+    // Refresh tokens rotate.
+    let refreshed = exchange(
+        &app,
+        &[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", &refresh),
+            ("client_id", &client_id),
+        ],
+    )
+    .await;
+    assert_eq!(refreshed.status(), 200);
+    let next = json(refreshed).await;
+    let next_access = next["access_token"].as_str().unwrap().to_owned();
+    assert_eq!(introspect(&app, &next_access).await["active"], true);
+
+    // The app is listed, and disconnecting it ends every token it holds.
+    let connections = json(get(&app, &browser, "/identity/v1/connections").await).await;
+    assert_eq!(connections["connections"][0]["client"]["name"], "Pretend MCP");
+    let connection = connections["connections"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        delete(&app, &browser, &format!("/identity/v1/connections/{connection}"))
+            .await
+            .status(),
+        200
+    );
+    assert_eq!(introspect(&app, &next_access).await["active"], false);
+    let after = exchange(
+        &app,
+        &[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", next["refresh_token"].as_str().unwrap()),
+            ("client_id", &client_id),
+        ],
+    )
+    .await;
+    assert_eq!(after.status(), 400);
+}
+
+#[tokio::test]
+async fn a_reused_refresh_token_revokes_the_connection() {
+    let app = TestApp::spawn::<Identity>().await;
+    let (browser, _) = signed_up(&app).await;
+    let client_id = register_client(&app).await;
+    let (verifier, challenge) = pkce();
+    let request_id = start_authorization(&app, &client_id, &challenge).await;
+    let approved = post(
+        &app,
+        &browser,
+        &format!("/identity/v1/oauth/requests/{request_id}/approve"),
+        json!({ "policies": [{ "permissions": ["tasks.tasks.read"], "resources": ["*"] }] }),
+    )
+    .await;
+    let code = query_param(json(approved).await["redirect_to"].as_str().unwrap(), "code").unwrap();
+    let tokens = json(
+        exchange(
+            &app,
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("client_id", &client_id),
+                ("code_verifier", &verifier),
+            ],
+        )
+        .await,
+    )
+    .await;
+    let refresh = tokens["refresh_token"].as_str().unwrap();
+
+    let first = json(
+        exchange(
+            &app,
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", refresh),
+                ("client_id", &client_id),
+            ],
+        )
+        .await,
+    )
+    .await;
+    // Someone replays the old one: everything is revoked, including the thief's fresh token.
+    let replay = exchange(
+        &app,
+        &[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh),
+            ("client_id", &client_id),
+        ],
+    )
+    .await;
+    assert_eq!(replay.status(), 400);
+    assert_eq!(introspect(&app, first["access_token"].as_str().unwrap()).await["active"], false);
+    assert!(
+        json(get(&app, &browser, "/identity/v1/connections").await).await["connections"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    );
+}
+
+#[tokio::test]
+async fn a_reused_code_revokes_what_it_started() {
+    let app = TestApp::spawn::<Identity>().await;
+    let (browser, _) = signed_up(&app).await;
+    let client_id = register_client(&app).await;
+    let (verifier, challenge) = pkce();
+    let request_id = start_authorization(&app, &client_id, &challenge).await;
+    let approved = post(
+        &app,
+        &browser,
+        &format!("/identity/v1/oauth/requests/{request_id}/approve"),
+        json!({ "policies": [{ "permissions": ["tasks.tasks.read"], "resources": ["*"] }] }),
+    )
+    .await;
+    let code = query_param(json(approved).await["redirect_to"].as_str().unwrap(), "code").unwrap();
+    let form = [
+        ("grant_type", "authorization_code"),
+        ("code", code.as_str()),
+        ("client_id", client_id.as_str()),
+        ("code_verifier", verifier.as_str()),
+    ];
+    let tokens = json(exchange(&app, &form).await).await;
+    assert_eq!(exchange(&app, &form).await.status(), 400);
+    assert_eq!(introspect(&app, tokens["access_token"].as_str().unwrap()).await["active"], false);
+}
+
+#[tokio::test]
+async fn bad_oauth_requests_are_refused() {
+    let app = TestApp::spawn::<Identity>().await;
+    let (browser, _) = signed_up(&app).await;
+
+    // Registration: only safe redirect URIs, only public clients.
+    let anonymous = TestApp::client();
+    let insecure = post(
+        &app,
+        &anonymous,
+        "/identity/v1/oauth/register",
+        json!({ "redirect_uris": ["http://evil.example/cb"] }),
+    )
+    .await;
+    assert_eq!(insecure.status(), 400);
+    assert_eq!(json(insecure).await["error"], "invalid_redirect_uri");
+    let confidential = json!({ "redirect_uris": [REDIRECT], "token_endpoint_auth_method": "client_secret_basic" });
+    assert_eq!(
+        post(&app, &anonymous, "/identity/v1/oauth/register", confidential).await.status(),
+        400
+    );
+
+    let client_id = register_client(&app).await;
+    let (_, challenge) = pkce();
+    // An unregistered redirect URI is never followed.
+    let stray = format!(
+        "/identity/v1/oauth/authorize?response_type=code&client_id={client_id}&redirect_uri=https://evil.example/cb&code_challenge={challenge}&code_challenge_method=S256"
+    );
+    assert_eq!(no_redirects().get(app.url(&stray)).send().await.unwrap().status(), 400);
+    let unknown = format!(
+        "/identity/v1/oauth/authorize?response_type=code&client_id={}&code_challenge={challenge}&code_challenge_method=S256",
+        uuid::Uuid::now_v7()
+    );
+    assert_eq!(no_redirects().get(app.url(&unknown)).send().await.unwrap().status(), 400);
+    // Without PKCE the app is told so, at its own redirect URI.
+    let no_pkce = format!("/identity/v1/oauth/authorize?response_type=code&client_id={client_id}&redirect_uri={REDIRECT}&state=s");
+    let response = no_redirects().get(app.url(&no_pkce)).send().await.unwrap();
+    let location = response.headers()["location"].to_str().unwrap().to_owned();
+    assert!(
+        location.starts_with(REDIRECT) && location.contains("error=invalid_request") && location.contains("state=s"),
+        "{location}"
+    );
+
+    // Denying sends the app access_denied.
+    let request_id = start_authorization(&app, &client_id, &challenge).await;
+    let denied = json(post(&app, &browser, &format!("/identity/v1/oauth/requests/{request_id}/deny"), json!({})).await).await;
+    assert_eq!(
+        query_param(denied["redirect_to"].as_str().unwrap(), "error").as_deref(),
+        Some("access_denied")
+    );
+
+    // Policies are checked like an API token's.
+    let request_id = start_authorization(&app, &client_id, &challenge).await;
+    let bad = json!({ "policies": [{ "permissions": ["tasks.tasks.fly"], "resources": ["*"] }] });
+    assert_eq!(
+        post(&app, &browser, &format!("/identity/v1/oauth/requests/{request_id}/approve"), bad)
+            .await
+            .status(),
+        400
+    );
+
+    // An API token can't approve on the user's behalf.
+    let token = json(
+        post(
+            &app,
+            &browser,
+            "/identity/v1/tokens",
+            json!({ "name": "t", "policies": [{ "permissions": ["tasks.tasks.read"], "resources": ["*"] }] }),
+        )
+        .await,
+    )
+    .await;
+    let with_token = TestApp::client()
+        .post(app.url(&format!("/identity/v1/oauth/requests/{request_id}/approve")))
+        .bearer_auth(token["secret"].as_str().unwrap())
+        .json(&json!({ "policies": [{ "permissions": ["tasks.tasks.read"], "resources": ["*"] }] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(with_token.status(), 403);
+
+    // Unknown grant types and clients.
+    assert_eq!(
+        json(exchange(&app, &[("grant_type", "password"), ("client_id", &client_id)]).await).await["error"],
+        "unsupported_grant_type"
+    );
+    let stranger = exchange(
+        &app,
+        &[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", "obr_x"),
+            ("client_id", "not-a-client"),
+        ],
+    )
+    .await;
+    assert_eq!(stranger.status(), 401);
+}

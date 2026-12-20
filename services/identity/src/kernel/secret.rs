@@ -12,6 +12,10 @@ use subtle::ConstantTimeEq;
 pub const SESSION_PREFIX: &str = "obs_";
 pub const API_TOKEN_PREFIX: &str = "obt_";
 pub const LINK_PREFIX: &str = "obl_";
+/// OAuth: an authorization code, a refresh token, and an authorization request's id.
+pub const CODE_PREFIX: &str = "oba_";
+pub const REFRESH_PREFIX: &str = "obr_";
+pub const REQUEST_PREFIX: &str = "obq_";
 
 /// 256 random bits, URL-safe, after `prefix`.
 pub fn token(prefix: &str) -> String {

@@ -179,6 +179,9 @@ pub struct ApiToken {
     pub expires_at: Option<DateTime<Utc>>,
     pub last_used_at: Option<DateTime<Utc>>,
     pub revoked_at: Option<DateTime<Utc>>,
+    /// Set when an app holds it through OAuth; such tokens come and go with the
+    /// app's grant and aren't listed among the user's own.
+    pub grant_id: Option<Uuid>,
 }
 
 impl ApiToken {
@@ -217,7 +220,24 @@ impl ApiToken {
             expires_at,
             last_used_at: None,
             revoked_at: None,
+            grant_id: None,
         };
+        Ok((token, secret))
+    }
+
+    /// A short-lived token for an app the user connected with OAuth.
+    pub fn issue_for_grant(
+        user_id: UserId,
+        app_name: &str,
+        policies: Vec<Policy>,
+        grant_id: Uuid,
+        expires_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> Result<(Self, String), TokenError> {
+        let name: String = app_name.trim().chars().take(Self::NAME_MAX_CHARS).collect();
+        let name = if name.is_empty() { "OAuth app".to_owned() } else { name };
+        let (mut token, secret) = Self::issue(user_id, &name, policies, Some(expires_at), now)?;
+        token.grant_id = Some(grant_id);
         Ok((token, secret))
     }
 

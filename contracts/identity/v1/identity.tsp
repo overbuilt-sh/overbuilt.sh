@@ -315,3 +315,83 @@ model Introspection {
 interface Access {
   @post @route("/introspect") introspect(...IntrospectRequest): Introspection;
 }
+
+// OAuth: apps such as MCP clients acting for a user, with their consent.
+//
+// The standard endpoints (metadata at /.well-known/oauth-authorization-server,
+// registration, authorize, token and revoke under /oauth) follow RFC 8414,
+// RFC 7591, OAuth 2.1 and RFC 7009 and are form-encoded, so they're served by
+// hand and documented in services/identity/README.md. What's here is what the
+// accounts app's consent and "Connected apps" pages use.
+
+model OAuthClient {
+  id: string;
+  name: string;
+
+  /** The app's home page, if it gave one. */
+  client_uri?: string | null;
+}
+
+/** An app asking to act for the user, waiting for their answer. */
+model AuthorizationRequest {
+  id: string;
+  client: OAuthClient;
+
+  /** Where the user goes back to afterwards; its host, to show them. */
+  redirect_host: string;
+
+  /** Permissions the app asked for. The user may grant fewer, or others. */
+  requested_permissions: string[];
+
+  /** The API the app wants to use, if it said. */
+  resource?: string | null;
+
+  expires_at: utcDateTime;
+}
+
+model Approval {
+  @path id: string;
+  @minItems(1) @maxItems(20) policies: Policy[];
+}
+
+/** Where to send the browser: back to the app, with an answer. */
+model Redirect {
+  redirect_to: string;
+}
+
+/** An app the user allowed to act for them. */
+model Connection {
+  id: string;
+  client: OAuthClient;
+  policies: Policy[];
+  created_at: utcDateTime;
+  last_used_at?: utcDateTime | null;
+}
+
+model ConnectionList {
+  connections: Connection[];
+}
+
+/** Consent for apps, and the apps connected. Only a signed-in session can use these. */
+interface OAuth {
+  @get @route("/oauth/requests/{id}") getAuthorization(@path id: string):
+    | AuthorizationRequest
+    | Unauthorized
+    | Forbidden
+    | NotFound;
+  @post @route("/oauth/requests/{id}/approve") approveAuthorization(
+    ...Approval,
+  ): Redirect | Unauthorized | Forbidden | NotFound;
+  @post @route("/oauth/requests/{id}/deny") denyAuthorization(
+    @path id: string,
+  ): Redirect | Unauthorized | Forbidden | NotFound;
+  @get @route("/connections") listConnections():
+    | ConnectionList
+    | Unauthorized
+    | Forbidden;
+  @delete @route("/connections/{id}") revokeConnection(@path id: string):
+    | Accepted
+    | Unauthorized
+    | Forbidden
+    | NotFound;
+}
