@@ -197,6 +197,10 @@ main:focus {
   gap: var(--space-5);
 }
 
+.shell-sidebar-inner > .shell-nav + .shell-nav {
+  margin-top: var(--space-1);
+}
+
 .shell-nav ul {
   list-style: none;
   padding: 0;

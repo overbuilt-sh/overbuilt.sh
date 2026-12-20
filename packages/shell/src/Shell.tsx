@@ -196,31 +196,40 @@ function Sidebar({ app, name, nav, slots, inDrawer = false }: { app: AppId; name
         {/* The drawer's close button sits where header actions would; the topbar already shows them on mobile. */}
         {inDrawer ? null : <SlotList slot={slots.header} className="shell-header-slot" />}
       </div>
-      <nav className="shell-nav" aria-label="Sections">
-        {nav.map((section) => (
-          <div className="shell-nav-section" key={section.section || "main"}>
-            {section.section ? <p className="shell-nav-heading">{section.section}</p> : null}
-            <ul>
-              {section.items.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <li key={`${item.featureId}:${item.path}`}>
-                    <Link to={item.path} exact={item.exact} className="shell-nav-link">
-                      {Icon ? <Icon /> : null}
-                      <span>{item.label}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </nav>
+      {/* Entries without a section first, then what features add (such as a project list), then named sections. */}
+      <NavSections label="Main" sections={nav.filter((s) => !s.section)} />
       <SlotList slot={slots.sidebar} className="shell-sidebar-slot" />
+      <NavSections label="More" sections={nav.filter((s) => s.section)} />
       <div className="shell-sidebar-footer">
         <UserMenu app={app} />
       </div>
     </div>
+  );
+}
+
+function NavSections({ label, sections }: { label: string; sections: NavSection[] }) {
+  if (sections.length === 0) return null;
+  return (
+    <nav className="shell-nav" aria-label={label}>
+      {sections.map((section) => (
+        <div className="shell-nav-section" key={section.section || "main"}>
+          {section.section ? <p className="shell-nav-heading">{section.section}</p> : null}
+          <ul>
+            {section.items.map((item) => {
+              const Icon = item.icon;
+              return (
+                <li key={`${item.featureId}:${item.path}`}>
+                  <Link to={item.path} exact={item.exact} className="shell-nav-link">
+                    {Icon ? <Icon /> : null}
+                    <span>{item.label}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </nav>
   );
 }
 

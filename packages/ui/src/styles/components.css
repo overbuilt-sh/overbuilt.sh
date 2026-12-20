@@ -896,6 +896,52 @@
   }
 }
 
+/* ---------- Sheet ---------- */
+
+.ob-sheet {
+  margin: 0 0 0 auto;
+  padding: 0;
+  width: min(40rem, 100vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: var(--shadow-lg);
+}
+
+.ob-sheet[open] {
+  display: flex;
+  animation: ob-sheet-in var(--duration) var(--ease-out);
+}
+
+.ob-sheet::backdrop {
+  background: var(--overlay);
+  animation: ob-fade-in var(--duration) ease;
+}
+
+.ob-sheet-panel {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@keyframes ob-sheet-in {
+  from {
+    transform: translateX(2rem);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-sheet[open] {
+    animation: none;
+  }
+}
+
 /* ---------- Dropdown menu ---------- */
 
 .ob-menu-root {
@@ -1058,6 +1104,16 @@
 
 .ob-toast[data-variant="destructive"] > svg {
   color: var(--destructive);
+}
+
+.ob-toast:has(.ob-toast-action) {
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+}
+
+.ob-toast-action {
+  height: 1.75rem;
+  padding: 0 var(--space-3);
 }
 
 .ob-toast-title {
