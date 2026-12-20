@@ -1,0 +1,129 @@
+# Every push to main ships: the api to ECS, the frontends to Cloudflare Pages,
+# then a GitHub release. The api deploy works as Partials' does: push the image
+# tagged with the commit (and latest), register a task definition revision
+# using it, and point the service at it. The infrastructure lives in the
+# overbuilt-sh/infrastructure repo (modules/overbuilt).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: eu-west-1
+  ECR_REPOSITORY: overbuilt-api
+  ECS_CLUSTER: overbuilt
+  ECS_SERVICE: api
+  ECS_TASK_FAMILY: overbuilt-api
+
+jobs:
+  api:
+    name: API
+    # The service runs on Graviton, so build natively on arm.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - id: image
+        run: echo "ref=${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/arm64
+          build-args: SERVICE=api
+          push: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          tags: |
+            ${{ steps.image.outputs.ref }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+
+      - name: Roll the service onto the new image
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: |
+          aws ecs describe-task-definition --task-definition "$ECS_TASK_FAMILY" --query taskDefinition > task-def.json
+          # The api container serves; migrate runs the migrations before it starts.
+          jq --arg IMAGE "$IMAGE" '
+            .containerDefinitions |= map(if .name == "api" or .name == "migrate" then .image = $IMAGE else . end)
+            | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy)
+          ' task-def.json > new-task-def.json
+          ARN=$(aws ecs register-task-definition --cli-input-json file://new-task-def.json --query taskDefinition.taskDefinitionArn --output text)
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" --task-definition "$ARN" --query service.taskDefinition --output text
+          # Fail the job if the new task doesn't come up (the circuit breaker rolls back).
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+
+  web:
+    name: Frontend (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [sso, tasks]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Install pnpm and dependencies
+        run: |
+          npm install -g pnpm@12.29.0
+          pnpm install --frozen-lockfile
+
+      - name: Generate contracts
+        run: pnpm exec onkt build
+
+      - name: Build
+        env:
+          VITE_API_URL: https://api.overbuilt.sh
+          VITE_SSO_URL: https://sso.overbuilt.sh
+          VITE_TASKS_URL: https://tasks.overbuilt.sh
+        run: pnpm --filter ./apps/${{ matrix.app }} build
+
+      - name: Publish to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: >-
+          npx --yes wrangler@4 pages deploy apps/${{ matrix.app }}/dist
+          --project-name overbuilt-${{ matrix.app }} --branch main --commit-hash "$GITHUB_SHA"
+
+  release:
+    name: Release
+    needs: [api, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The next patch version after the latest vX.Y.Z tag, as Partials numbers them.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LATEST="$(gh api "repos/${GITHUB_REPOSITORY}/tags?per_page=100" --paginate --jq '.[].name' |
+            sed -nE 's/^v?([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' | sort -V | tail -n 1)"
+          IFS=. read -r MAJOR MINOR PATCH <<< "${LATEST:-0.0.0}"
+          PATCH=$((10#$PATCH + 1))
+          if (( PATCH >= 100 )); then PATCH=0; MINOR=$((10#$MINOR + 1)); fi
+          if (( MINOR >= 100 )); then MINOR=0; MAJOR=$((10#$MAJOR + 1)); fi
+          VERSION="v${MAJOR}.${MINOR}.${PATCH}"
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --title "$VERSION" --generate-notes --target "$GITHUB_SHA"

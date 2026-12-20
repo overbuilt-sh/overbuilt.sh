@@ -51,7 +51,17 @@ Without a Resend key in `.env`, emails (sign-in codes and links, invitations, re
 
 To try the MCP server, add `http://localhost:7080/tasks/v1/mcp` to an MCP client. It signs you in through the SSO app with OAuth.
 
-### Deploying a frontend
+## Deploying
+
+Merging to `main` deploys ([`.github/workflows/deploy.yaml`](.github/workflows/deploy.yaml)):
+
+- **API** (`api.overbuilt.sh`): the image is built on arm, pushed to ECR as `overbuilt-api:<sha>`, and the ECS service `api` on cluster `overbuilt` is moved onto a task definition revision using it. Each task first creates any missing service databases, then runs `migrate`, then `serve`. A Cloudflare Tunnel connects once the api is healthy. If the new task doesn't come up, ECS rolls back and the job fails.
+- **Frontends**: each app is built and published to Cloudflare Pages (`overbuilt-sso` → `sso.overbuilt.sh`, `overbuilt-tasks` → `tasks.overbuilt.sh`).
+- **Release**: a GitHub release, `vX.Y.Z`, with generated notes.
+
+The infrastructure (ECS, RDS, ECR, secrets, DNS) is in the `infrastructure` repo, `modules/overbuilt`. The API's settings are in [`crates/api/README.md`](crates/api/README.md). `RESEND_API_KEY` and `TUNNEL_TOKEN` live in the `overbuilt/api/env` secret. The repo's deploy secrets are `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (the `overbuilt-deploy` user), `CLOUDFLARE_API_TOKEN` (Pages only) and `CLOUDFLARE_ACCOUNT_ID`.
+
+### Building a frontend
 
 Each app builds to a static site in `apps/<app>/dist` (`make web-build`), ready for Cloudflare Pages: `public/_redirects` sends every path to `index.html` for client-side routing. Every API is served from one origin, so set these at build time:
 
