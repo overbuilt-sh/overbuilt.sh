@@ -450,6 +450,11 @@
   line-height: 1.3;
 }
 
+/* A card titling the page (sign-in) is display text. */
+h1.ob-card-title {
+  font-weight: 700;
+}
+
 .ob-card-description {
   color: var(--muted-foreground);
   font-size: var(--text-sm);

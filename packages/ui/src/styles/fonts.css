@@ -1,0 +1,9 @@
+/* Overbuilt Display: the brand's typeface, for display text only (page titles,
+   the sign-in card, the app name). Body text stays in --font-sans. One weight. */
+@font-face {
+  font-family: "Overbuilt Display";
+  src: url("../fonts/OverbuiltDisplay-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
