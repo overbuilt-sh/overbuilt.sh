@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 
 use crate::kernel::{InvitationId, ProjectId, Result, UserId, WorkspaceId, invalid};
 
+/// A project's color: one of the palette's, or any other as `#rrggbb`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Color {
     Gray,
@@ -14,10 +15,11 @@ pub enum Color {
     Indigo,
     Violet,
     Pink,
+    Custom([u8; 3]),
 }
 
 impl Color {
-    pub const ALL: [Self; 10] = [
+    pub const PALETTE: [Self; 10] = [
         Self::Gray,
         Self::Red,
         Self::Orange,
@@ -30,28 +32,41 @@ impl Color {
         Self::Pink,
     ];
 
-    pub fn as_str(self) -> &'static str {
+    /// The palette name, or `#rrggbb` (lower case) for a custom color.
+    pub fn name(self) -> String {
         match self {
-            Self::Gray => "gray",
-            Self::Red => "red",
-            Self::Orange => "orange",
-            Self::Amber => "amber",
-            Self::Green => "green",
-            Self::Teal => "teal",
-            Self::Blue => "blue",
-            Self::Indigo => "indigo",
-            Self::Violet => "violet",
-            Self::Pink => "pink",
+            Self::Gray => "gray".into(),
+            Self::Red => "red".into(),
+            Self::Orange => "orange".into(),
+            Self::Amber => "amber".into(),
+            Self::Green => "green".into(),
+            Self::Teal => "teal".into(),
+            Self::Blue => "blue".into(),
+            Self::Indigo => "indigo".into(),
+            Self::Violet => "violet".into(),
+            Self::Pink => "pink".into(),
+            Self::Custom([r, g, b]) => format!("#{r:02x}{g:02x}{b:02x}"),
         }
     }
 
     pub fn parse(raw: &str) -> Result<Self> {
-        Self::ALL.into_iter().find(|color| color.as_str() == raw.trim()).ok_or_else(|| {
-            invalid(format!(
-                "{raw:?} isn't a color: use one of {}",
-                Self::ALL.map(Self::as_str).join(", ")
-            ))
-        })
+        let raw = raw.trim();
+        if let Some(found) = Self::PALETTE.into_iter().find(|color| color.name() == raw) {
+            return Ok(found);
+        }
+        let hex = raw
+            .strip_prefix('#')
+            .filter(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        match hex.and_then(|hex| u32::from_str_radix(hex, 16).ok()) {
+            Some(rgb) => {
+                let [_, r, g, b] = rgb.to_be_bytes();
+                Ok(Self::Custom([r, g, b]))
+            }
+            None => Err(invalid(format!(
+                "{raw:?} isn't a color: use #rrggbb or one of {}",
+                Self::PALETTE.map(Self::name).join(", ")
+            ))),
+        }
     }
 }
 
@@ -312,6 +327,16 @@ pub fn normalize_email(raw: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colors_are_palette_names_or_hex() {
+        assert_eq!(Color::parse(" teal ").unwrap(), Color::Teal);
+        assert_eq!(Color::parse("#3B82F6").unwrap(), Color::Custom([0x3b, 0x82, 0xf6]));
+        assert_eq!(Color::parse("#3B82F6").unwrap().name(), "#3b82f6");
+        for bad in ["", "#", "#fff", "#3b82f6aa", "3b82f6", "#gg0000", "#+1+2+3", "purple", "#éé00"] {
+            assert!(Color::parse(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn the_inbox_is_permanent() {

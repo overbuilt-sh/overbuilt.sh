@@ -54,7 +54,7 @@ model Project {
   name: string;
   description: string;
 
-  /** A palette name: gray, red, orange, amber, green, teal, blue, indigo, violet, pink. */
+  /** A palette name (gray, red, orange, amber, green, teal, blue, indigo, violet, pink) or a custom color as #rrggbb. */
   color: string;
 
   /** The caller's private inbox: tasks with no other project. It can't be shared, renamed or deleted. */

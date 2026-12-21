@@ -450,11 +450,25 @@
   opacity: 0;
 }
 
-.proj-swatch:has(input:checked) svg {
+.proj-swatch:has(input:checked) svg,
+.proj-swatch-custom[data-selected] svg {
   opacity: 1;
 }
 
-.proj-swatch:has(input:checked) {
+/* The custom swatch is a color wheel until a custom color is chosen. */
+.proj-swatch-custom:not([data-selected]) {
+  background: conic-gradient(from 90deg, #e5484d, #f5a524, #30a46c, #12a594, #3e8ef7, #8e4ec6, #d6409f, #e5484d);
+}
+
+.proj-swatch-custom input {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+}
+
+.proj-swatch:has(input:checked),
+.proj-swatch-custom[data-selected] {
   box-shadow:
     0 0 0 2px var(--popover),
     0 0 0 4px var(--c);

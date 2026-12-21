@@ -63,7 +63,7 @@ fn project_dto(view: &ProjectView, open_task_count: i64) -> ProjectDto {
         id: project.id.to_string(),
         name: project.name.clone(),
         description: project.description.clone(),
-        color: project.color.as_str().to_owned(),
+        color: project.color.name(),
         is_inbox: project.is_inbox(),
         role: view.role.as_str().to_owned(),
         member_count: i32::try_from(view.member_count).unwrap_or(i32::MAX),

@@ -1,8 +1,8 @@
 import { errorMessage, navigate } from "@overbuilt/runtime";
 import { Button, CheckIcon, Dialog, Field, Input, Select, Textarea } from "@overbuilt/ui";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { projectsApi } from "../../api";
-import { COLORS, nextColor, project as toProject, type Project, type ProjectColor } from "../../lib/model";
+import { COLORS, isCustomColor, nextColor, project as toProject, type Project, type ProjectColor } from "../../lib/model";
 import { useProjects, useTasksMutation, useWorkspaces } from "../../lib/queries";
 
 /** Creates a project, or edits one's name, description, color and workspace. */
@@ -100,6 +100,21 @@ export function ProjectDialog({
                 <CheckIcon />
               </label>
             ))}
+            {/* Any other color, from the system picker. */}
+            <label
+              className="proj-swatch proj-swatch-custom"
+              data-selected={isCustomColor(color) || undefined}
+              style={isCustomColor(color) ? ({ "--c": color } as CSSProperties) : undefined}
+              title="Custom color"
+            >
+              <input
+                type="color"
+                value={isCustomColor(color) ? color : "#3e8ef7"}
+                onChange={(event) => setColor(event.target.value.toLowerCase() as ProjectColor)}
+                aria-label="Custom color"
+              />
+              <CheckIcon />
+            </label>
           </div>
         </fieldset>
         {formError ? (
