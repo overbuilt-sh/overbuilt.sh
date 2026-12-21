@@ -62,7 +62,7 @@ model Rejected {
 
 model SignUp {
   @format("email") @maxLength(254) email: string;
-  @minLength(10) @maxLength(128) password: string;
+  @minLength(8) @maxLength(128) password: string;
   @minLength(1) @maxLength(80) display_name: string;
 }
 
@@ -87,7 +87,7 @@ model ResetPassword {
   /** The token from the reset email's link. */
   @Onkt.required token: string;
 
-  @minLength(10) @maxLength(128) password: string;
+  @minLength(8) @maxLength(128) password: string;
 }
 
 /** Sign-up, profile, email verification and password reset. */

@@ -99,7 +99,7 @@ function ChoosePassword({ token }: { token: string }) {
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const found: typeof errors = {};
-    if (password.length < 10) found.password = "Use at least 10 characters.";
+    if (password.length < 8) found.password = "Use at least 8 characters.";
     else if (password.length > 128) found.password = "Use at most 128 characters.";
     if (confirm !== password) found.confirm = "The passwords don't match.";
     setErrors(found);
@@ -153,7 +153,7 @@ function ChoosePassword({ token }: { token: string }) {
     <AuthCard title="Choose a new password" description="This signs you out on every device." icon={<KeyIcon />}>
       <form className="auth-form" onSubmit={onSubmit} noValidate>
         {failure ? <Alert variant="destructive">{failure}</Alert> : null}
-        <Field label="New password" hint={errors.password ? undefined : "At least 10 characters."} error={errors.password}>
+        <Field label="New password" hint={errors.password ? undefined : "At least 8 characters."} error={errors.password}>
           <PasswordInput autoComplete="new-password" value={password} onChange={(e) => setPassword(e.currentTarget.value)} autoFocus maxLength={128} />
         </Field>
         <Field label="Confirm password" error={errors.confirm}>

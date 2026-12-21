@@ -54,7 +54,7 @@ impl DisplayName {
 pub struct NewPassword(String);
 
 impl NewPassword {
-    pub const MIN_CHARS: usize = 10;
+    pub const MIN_CHARS: usize = 8;
     pub const MAX_CHARS: usize = 128;
 
     pub fn parse(raw: &str) -> Result<Self, AccountError> {
