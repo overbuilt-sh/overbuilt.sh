@@ -69,9 +69,8 @@ export interface ApiRequest {
 }
 
 /**
- * An untyped JSON request, for code that works from schemas rather than
- * generated clients (the schema-driven features). Throws HttpError with the
- * server's {message} on a non-2xx status.
+ * An untyped request, for what generated clients can't send (such as raw file
+ * uploads). Throws HttpError with the server's {message} on a non-2xx status.
  */
 export async function apiRequest<T = unknown>({ method, path, query, body, signal }: ApiRequest): Promise<T> {
   const params = new URLSearchParams();

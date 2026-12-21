@@ -71,7 +71,7 @@ pnpm workspace packages, React 19, TypeScript strict, Vite, vitest. Dependencies
 
 ```
 packages/ui/          @overbuilt/ui: tokens (CSS custom properties, light/dark), base styles, icons, primitives
-packages/runtime/     @overbuilt/runtime: defineFeature/createApp, router, useQuery/useMutation, session, schema-driven UI
+packages/runtime/     @overbuilt/runtime: defineFeature/createApp, router, useQuery/useMutation, session
 packages/shell/       @overbuilt/shell: the chrome every app shares: layouts, nav, user menu, mobile drawer
 apps/<app>/src/
 ├── main.tsx          createApp({ name, features, shell: createShell({ app, name }) }).mount()
@@ -81,10 +81,10 @@ apps/<app>/src/
 
 - **Organize by feature, never by page.** A feature is `defineFeature({ id, routes, nav, auth, layout, slots })`; it owns its UI, state and API calls. An app is the list in `features/index.ts`. Features don't import each other; shared UI goes in `packages/ui`, shared behavior in `packages/runtime`, shared chrome in `packages/shell`. The shell renders features' `slots`: `banner` above the page, `sidebar` below the nav, `header` beside the brand.
 - **No UI libraries.** Build on `@overbuilt/ui`; add a primitive there (accessible, keyboard-friendly, both themes) rather than styling one-offs. Plain CSS with the tokens; class names are `ob-*` in the design system and feature-prefixed in apps.
-- **Generated code stays generated.** Import clients as `@contracts/<service>/v1/client` and OpenAPI documents through the `@openapi` alias with `import.meta.glob`; both resolve into `gen/`. Build every client with `createClient(XClient)`, which applies `VITE_API_URL` and `credentials: "include"`; never `new XClient(...)` or bare `fetch` to an API.
+- **Generated code stays generated.** Import clients as `@contracts/<service>/v1/client`; it resolves into `gen/`. Build every client with `createClient(XClient)`, which applies `VITE_API_URL` and `credentials: "include"`; never `new XClient(...)` or bare `fetch` to an API.
 - **APIs are same-origin in development** (the Vite proxy) and on `VITE_API_URL` in production. Sign-in redirects go through `signInUrl()`, and `?return_to=` is honoured only for localhost and `*.overbuilt.sh` (`isAllowedReturnTo`).
-- **Schema-driven first.** `featuresFromOpenApi(docs, options)` derives a feature per contract interface: list GETs become tables, POST/PATCH forms built from the JSON schema, DELETE `/{id}` row actions. Use `overrides` (by operation id: `false` or a component) and hand-written features (reusing a derived feature's id replaces it) where the generic UI isn't enough.
-- Query keys start with the service: `["identity", "tokens"]` for hand-written features; derived views use `["api", "identity", ...]`, and their mutations invalidate both.
+- **Every screen is designed.** Features are written by hand on `@overbuilt/ui`, for what the screen is for; nothing is generated from the contract but the typed clients.
+- Query keys start with the service: `["identity", "tokens"]`.
 - Every screen needs loading, empty and error states, labels and focus handling, and no horizontal scroll at 390px.
 
 ## Tests

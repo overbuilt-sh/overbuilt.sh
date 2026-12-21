@@ -48,9 +48,10 @@ One account for every Overbuilt app, in its own `identity` service.
 
 - **Organized by feature, not by page.** A feature owns its UI, state and API
   calls and declares where it mounts; an app is a list of features.
-- **Schema-driven first:** `packages/runtime` derives default features from each
-  service's contract; hand-written features replace or extend them. AI-generated
-  UI can be layered on later.
+- **Every screen is designed.** Features are written by hand on `packages/ui`.
+  An early generator that built generic tables and forms from each contract
+  was dropped (Dec 2026): no app used it, and generic screens weren't what we
+  wanted to ship. The contracts still generate the typed clients.
 - **No UI library.** Our own primitives and theme in `packages/ui`, visually close
   to shadcn (neutral palette, subtle borders, light and dark via CSS variables),
   with accessibility built in.

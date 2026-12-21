@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Features, routing, data, session and schema-driven UI for Overbuilt apps.",
+  "description": "Features, routing, data and session for Overbuilt apps.",
   "exports": {
     ".": "./src/index.ts"
   },

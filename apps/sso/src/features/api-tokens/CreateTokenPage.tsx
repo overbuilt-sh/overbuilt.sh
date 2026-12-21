@@ -107,7 +107,7 @@ function TokenForm({ permissions, onCreated }: { permissions: Permission[]; onCr
       const expires = expiryDate(preset, custom);
       return tokens.createToken({ name: name.trim(), policies: toPolicies(policies), expiresAt: expires ? expires.toISOString() : null });
     },
-    { invalidates: [TOKENS_KEY, ["api", "identity"]], onSuccess: onCreated },
+    { invalidates: [TOKENS_KEY], onSuccess: onCreated },
   );
 
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
