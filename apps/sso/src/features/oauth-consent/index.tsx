@@ -1,7 +1,7 @@
 import type { AuthorizationRequest, Permission } from "@contracts/identity/v1/types";
 import type { Project } from "@contracts/tasks/v1/types";
 import { defineFeature, errorMessage, errorStatus, useQuery, useSearchParams, useUser } from "@overbuilt/runtime";
-import { Alert, AlertCircleIcon, Button, Checkbox, ClockIcon, ShieldIcon, Skeleton, buttonProps } from "@overbuilt/ui";
+import { Alert, AlertCircleIcon, Button, Checkbox, ClockIcon, ShieldIcon, Skeleton, Switch, buttonProps } from "@overbuilt/ui";
 import { useMemo, useState } from "react";
 import { oauth, projects as projectsApi, tokens } from "../../api";
 import { AuthCard } from "../../components/page";
@@ -90,6 +90,19 @@ function Consent({ request, catalog }: { request: AuthorizationRequest; catalog:
 
   const toggle = (id: string, on: boolean) => setPermissions((list) => (on ? [...list, id] : list.filter((p) => p !== id)));
 
+  // Full access: every permission shown here, in every project, with the
+  // choices folded away. All projects matters: creating a project needs
+  // access to all of them. It starts on when the app asked for everything.
+  const available = groups.flatMap((g) => g.permissions.map((p) => p.id ?? ""));
+  const [full, setFull] = useState(() => available.length > 0 && available.every((id) => permissions.includes(id)));
+  const setFullAccess = (on: boolean) => {
+    setFull(on);
+    if (on) {
+      setPermissions(available);
+      setScope({ kind: "all" });
+    }
+  };
+
   return (
     <AuthCard
       icon={<span className="consent-app-mark" aria-hidden="true">{appName.trim().charAt(0).toUpperCase()}</span>}
@@ -105,7 +118,19 @@ function Consent({ request, catalog }: { request: AuthorizationRequest; catalog:
           <h2 id="consent-permissions" className="consent-heading">
             It will be able to
           </h2>
-          {groups.map((group) => (
+          <div className="consent-full">
+            <Switch
+              label="Full access"
+              description={
+                full
+                  ? "Everything you can do in your projects, tasks and comments, including creating projects."
+                  : "Only what's ticked below."
+              }
+              checked={full}
+              onCheckedChange={setFullAccess}
+            />
+          </div>
+          {full ? null : groups.map((group) => (
             <div key={group.service} className="consent-group" role="group" aria-label={group.label}>
               {group.permissions.map((p) => (
                 <Checkbox
@@ -123,7 +148,7 @@ function Consent({ request, catalog }: { request: AuthorizationRequest; catalog:
           ) : null}
         </section>
 
-        {wantsTasks ? <ProjectChoice scope={scope} onChange={setScope} /> : null}
+        {wantsTasks && !full ? <ProjectChoice scope={scope} onChange={setScope} /> : null}
 
         {tried && problem ? (
           <p className="ob-field-error" role="alert">
@@ -179,6 +204,9 @@ function ProjectChoice({ scope, onChange }: { scope: ProjectScope; onChange: (sc
           </span>
         </label>
       </div>
+      {scope.kind === "some" ? (
+        <p className="consent-note">It won't be able to create projects, since that needs all of them.</p>
+      ) : null}
       {scope.kind === "some" ? (
         <div className="consent-projects">
           {list.isLoading ? (

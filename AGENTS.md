@@ -72,7 +72,7 @@ pnpm workspace packages, React 19, TypeScript strict, Vite, vitest. Dependencies
 ```
 packages/ui/          @overbuilt/ui: tokens (CSS custom properties, light/dark), base styles, icons, primitives
 packages/runtime/     @overbuilt/runtime: defineFeature/createApp, router, useQuery/useMutation, session, schema-driven UI
-packages/shell/       @overbuilt/shell: the chrome every app shares: layouts, nav, app switcher, user menu, mobile drawer
+packages/shell/       @overbuilt/shell: the chrome every app shares: layouts, nav, user menu, mobile drawer
 apps/<app>/src/
 ├── main.tsx          createApp({ name, features, shell: createShell({ app, name }) }).mount()
 ├── api.ts            the generated clients this app uses, built with createClient()
