@@ -22,7 +22,7 @@ import {
 } from "@overbuilt/ui";
 import { useState } from "react";
 import { tokens } from "../../api";
-import { PageHeader } from "../../components/page";
+import { PageBody, PageHeader } from "../../components/page";
 import { permissionLabels, resourceSummary } from "./policy";
 
 export const TOKENS_KEY = ["identity", "tokens"];
@@ -36,7 +36,7 @@ export function TokensPage() {
   const items = list.data?.tokens ?? [];
 
   const createButton = (
-    <Link to="/tokens/new" {...buttonProps()}>
+    <Link to="/tokens/new" {...buttonProps({ size: "sm" })}>
       <PlusIcon />
       Create token
     </Link>
@@ -49,6 +49,7 @@ export function TokensPage() {
         description="Tokens let scripts and AI agents use Overbuilt as you, limited to the permissions you choose."
         actions={items.length > 0 ? createButton : undefined}
       />
+      <PageBody width="narrow">
 
       {list.isLoading ? (
         <Card>
@@ -174,6 +175,7 @@ export function TokensPage() {
           }
         }}
       />
+      </PageBody>
     </>
   );
 }

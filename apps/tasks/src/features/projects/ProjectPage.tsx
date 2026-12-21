@@ -14,20 +14,17 @@ import {
   MoreHorizontalIcon,
   PencilIcon,
   Skeleton,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
   TrashIcon,
   UserPlusIcon,
   toast,
 } from "@overbuilt/ui";
+import { PageBody, PageHeader } from "@overbuilt/shell";
 import { useState } from "react";
 import { projectsApi } from "../../api";
 import { LoadError, ProjectDot } from "../../components/atoms";
 import { ActivityList } from "../../components/TaskDetail";
 import { TaskListSkeleton } from "../../components/TaskList";
-import { ProjectTaskView } from "../../components/views";
+import { ListToolbar, ProjectTaskView, ViewTabs } from "../../components/views";
 import type { ProjectDetail } from "../../lib/model";
 import { TASKS_KEY, useProject, useProjectActivity, useTasksMutation } from "../../lib/queries";
 import { ProjectDialog } from "./ProjectDialog";
@@ -39,15 +36,17 @@ export function ProjectPage({ params }: RouteProps) {
   if (detail.isLoading) {
     return (
       <>
-        <Skeleton width="16rem" height="2rem" />
-        <Skeleton width="100%" height="2.75rem" />
-        <TaskListSkeleton />
+        <PageHeader title={<Skeleton width="12rem" height="1.25rem" />} />
+        <PageBody flush>
+          <TaskListSkeleton />
+        </PageBody>
       </>
     );
   }
   if (detail.isError || !detail.data) {
     if (errorStatus(detail.error) === 404) {
       return (
+        <PageBody>
         <EmptyState
           icon={<FolderIcon />}
           title="Project not found"
@@ -58,9 +57,14 @@ export function ProjectPage({ params }: RouteProps) {
             </Button>
           }
         />
+        </PageBody>
       );
     }
-    return <LoadError error={detail.error} retry={() => void detail.refetch()} what="the project" />;
+    return (
+      <PageBody>
+        <LoadError error={detail.error} retry={() => void detail.refetch()} what="the project" />
+      </PageBody>
+    );
   }
   if (detail.data.project.isInbox) return <Redirect to="/inbox" />;
   return <ProjectView detail={detail.data} />;
@@ -68,7 +72,7 @@ export function ProjectPage({ params }: RouteProps) {
 
 function ProjectView({ detail }: { detail: ProjectDetail }) {
   const { project, members } = detail;
-  const [tab, setTab] = useState("tasks");
+  const [tab, setTab] = useState<"tasks" | "activity">("tasks");
   const [editing, setEditing] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [confirm, setConfirm] = useState<"delete" | "leave" | null>(null);
@@ -92,18 +96,39 @@ function ProjectView({ detail }: { detail: ProjectDetail }) {
     void queryClient.invalidate(TASKS_KEY);
   };
 
+  const tabs = (
+    <ViewTabs
+      label="Project views"
+      value={tab}
+      onChange={setTab}
+      tabs={[
+        { value: "tasks", label: "Tasks" },
+        {
+          value: "activity",
+          label: (
+            <>
+              <ActivityIcon />
+              Activity
+            </>
+          ),
+        },
+      ]}
+    />
+  );
+
   return (
     <>
-      <header className="page-header proj-header">
-        <div style={{ minWidth: 0 }}>
-          <h1 className="proj-title">
+      <PageHeader
+        title={
+          <>
             <ProjectDot color={project.color} className="proj-title-dot" />
-            <span>{project.name}</span>
+            <span className="proj-title-name">{project.name}</span>
             {project.archived ? <span className="proj-archived">Archived</span> : null}
-          </h1>
-          {project.description ? <p className="proj-description">{project.description}</p> : null}
-        </div>
-        <div className="page-header-actions">
+          </>
+        }
+        description={project.description || undefined}
+        actions={
+          <>
           <button type="button" className="proj-members" onClick={() => setSharing(true)} aria-label={`${members.length} member${members.length === 1 ? "" : "s"}. Share`}>
             <span className="proj-avatars" aria-hidden="true">
               {members.slice(0, 4).map((m) => (
@@ -112,14 +137,14 @@ function ProjectView({ detail }: { detail: ProjectDetail }) {
             </span>
             <span className="proj-members-label">
               <UserPlusIcon />
-              Share
+              <span className="proj-members-text">Share</span>
             </span>
           </button>
           <DropdownMenu
             align="end"
             label="Project actions"
             trigger={
-              <Button variant="outline" size="icon" aria-label="Project actions">
+              <Button variant="ghost" size="icon-sm" aria-label="Project actions">
                 <MoreHorizontalIcon />
               </Button>
             }
@@ -143,8 +168,9 @@ function ProjectView({ detail }: { detail: ProjectDetail }) {
               </DropdownMenuItem>
             )}
           </DropdownMenu>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       {project.archived ? (
         <div className="proj-archived-banner" role="status">
@@ -158,21 +184,16 @@ function ProjectView({ detail }: { detail: ProjectDetail }) {
         </div>
       ) : null}
 
-      <Tabs value={tab} onValueChange={setTab} className="proj-tabs">
-        <TabsList label="Project views">
-          <TabsTrigger value="tasks">Tasks</TabsTrigger>
-          <TabsTrigger value="activity">
-            <ActivityIcon />
-            Activity
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="tasks" className="proj-tab">
-          <ProjectTaskView project={project} />
-        </TabsContent>
-        <TabsContent value="activity" className="proj-tab">
-          <ProjectActivity projectId={project.id} />
-        </TabsContent>
-      </Tabs>
+      {tab === "tasks" ? (
+        <ProjectTaskView project={project} tabs={tabs} />
+      ) : (
+        <>
+          <ListToolbar tabs={tabs} />
+          <PageBody width="narrow">
+            <ProjectActivity projectId={project.id} />
+          </PageBody>
+        </>
+      )}
 
       <ProjectDialog open={editing} onOpenChange={setEditing} project={project} />
       <ShareDialog open={sharing} onOpenChange={setSharing} project={project} />

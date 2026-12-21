@@ -3,7 +3,7 @@ import { defineFeature, errorMessage, formatDateTime, formatRelative, useQuery, 
 import { Alert, Button, Card, ConfirmDialog, EmptyState, ExternalLinkIcon, GridIcon, Skeleton, toast } from "@overbuilt/ui";
 import { useState } from "react";
 import { oauth, tokens } from "../../api";
-import { PageHeader } from "../../components/page";
+import { PageBody, PageHeader } from "../../components/page";
 import { permissionLabels, resourceSummary } from "../api-tokens/policy";
 import "./connected-apps.css";
 
@@ -35,6 +35,7 @@ function ConnectedAppsPage() {
         title="Connected apps"
         description="Apps you've allowed to use your account, such as AI assistants connected over MCP. Disconnect any you no longer use."
       />
+      <PageBody width="narrow">
       {list.isLoading ? (
         <Card>
           <ul className="connections-list" aria-busy="true" aria-label="Loading connected apps">
@@ -116,6 +117,7 @@ function ConnectedAppsPage() {
         confirmLabel="Disconnect"
         onConfirm={() => (disconnecting ? disconnect(disconnecting) : undefined)}
       />
+      </PageBody>
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { defineFeature } from "@overbuilt/runtime";
-import { PageHeader } from "@overbuilt/shell";
+import { PageBody, PageHeader } from "@overbuilt/shell";
 import { InboxIcon, Skeleton } from "@overbuilt/ui";
 import { LoadError } from "../../components/atoms";
 import { TaskListSkeleton } from "../../components/TaskList";
@@ -15,12 +15,14 @@ function InboxPage() {
     <>
       <PageHeader title="Inbox" description="Your private list. Tasks land here until you file them in a project." />
       {projects.isLoading ? (
-        <>
+        <PageBody flush>
           <Skeleton width="100%" height="2.75rem" />
           <TaskListSkeleton />
-        </>
+        </PageBody>
       ) : projects.isError || !inbox ? (
-        <LoadError error={projects.error} retry={() => void projects.refetch()} what="your inbox" />
+        <PageBody>
+          <LoadError error={projects.error} retry={() => void projects.refetch()} what="your inbox" />
+        </PageBody>
       ) : (
         <ProjectTaskView project={inbox} emptyHint="Capture anything here, then sort it into projects when you're ready." />
       )}

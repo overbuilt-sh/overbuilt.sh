@@ -16,12 +16,14 @@ export interface QuickAddProps {
   defaults?: { tags?: string[]; dueDate?: string; priority?: Priority; assigneeId?: string };
   /** Hide the token hint (subtasks keep it simple). */
   compact?: boolean;
+  /** "row": a quiet full-width row pinned above a list, instead of a field. */
+  variant?: "field" | "row";
   label?: string;
   className?: string;
 }
 
 /** A line that creates a task on Enter, reading #tags, !priority and @due from the text. */
-export function QuickAdd({ projectId, parentId, placeholder = "Add a task", defaults, compact = false, label = "New task", className }: QuickAddProps) {
+export function QuickAdd({ projectId, parentId, placeholder = "Add a task", defaults, compact = false, variant = "field", label = "New task", className }: QuickAddProps) {
   const today = useToday();
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | undefined>();
@@ -68,7 +70,7 @@ export function QuickAdd({ projectId, parentId, placeholder = "Add a task", defa
   for (const t of parsed.tags) chips.push(`#${t}`);
 
   return (
-    <form className={cx("tk-quickadd", className)} onSubmit={submit} data-compact={compact || undefined}>
+    <form className={cx("tk-quickadd", className)} onSubmit={submit} data-compact={compact || undefined} data-variant={variant}>
       <div className="tk-quickadd-field">
         {create.isPending ? <Spinner size="sm" label="Adding" /> : <PlusIcon aria-hidden="true" />}
         <input

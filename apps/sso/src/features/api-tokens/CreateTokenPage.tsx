@@ -2,7 +2,6 @@ import type { CreatedApiToken, Permission } from "@contracts/identity/v1/types";
 import { Link, errorMessage, formatDateTime, navigate, runtimeConfig, useMutation, useQuery } from "@overbuilt/runtime";
 import {
   Alert,
-  ArrowLeftIcon,
   Badge,
   Button,
   Card,
@@ -13,6 +12,7 @@ import {
   CardTitle,
   Checkbox,
   CheckCircleIcon,
+  ChevronRightIcon,
   CopyField,
   Field,
   Input,
@@ -25,7 +25,7 @@ import {
 } from "@overbuilt/ui";
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { tokens } from "../../api";
-import { PageHeader } from "../../components/page";
+import { PageBody, PageHeader } from "../../components/page";
 import {
   EXPIRY_PRESETS,
   RESOURCE_ID,
@@ -52,13 +52,18 @@ export function CreateTokenPage() {
 
   return (
     <>
-      <div>
-        <Link to="/tokens" className="text-link-quiet tokens-back">
-          <ArrowLeftIcon />
-          API tokens
-        </Link>
-      </div>
-      <PageHeader title="Create API token" description="Choose what the token may do and for how long. You'll see the secret once, right after creating it." />
+      <PageHeader
+        title={
+          <>
+            <Link to="/tokens" className="page-crumb">
+              API tokens
+            </Link>
+            <ChevronRightIcon className="page-crumb-sep" />
+            New token
+          </>
+        }
+       description="Choose what the token may do and for how long. You'll see the secret once, right after creating it." />
+      <PageBody width="narrow" settings>
       {catalog.isLoading ? (
         <Card>
           <CardContent style={{ display: "grid", gap: "1rem" }}>
@@ -83,6 +88,7 @@ export function CreateTokenPage() {
       ) : (
         <TokenForm permissions={catalog.data?.permissions ?? []} onCreated={setCreated} />
       )}
+      </PageBody>
     </>
   );
 }
@@ -403,6 +409,7 @@ function TokenCreated({ created }: { created: CreatedApiToken }) {
   return (
     <>
       <PageHeader title="Token created" description={created.token?.name} />
+      <PageBody width="narrow" settings>
       <Card>
         <CardHeader actions={<Badge variant="success"><CheckCircleIcon />Active</Badge>}>
           <CardTitle as="h2">Copy your token</CardTitle>
@@ -426,6 +433,7 @@ function TokenCreated({ created }: { created: CreatedApiToken }) {
           <Button onClick={() => navigate("/tokens")}>Done</Button>
         </CardFooter>
       </Card>
+      </PageBody>
     </>
   );
 }

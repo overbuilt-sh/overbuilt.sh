@@ -16,7 +16,7 @@ import {
 } from "@overbuilt/ui";
 import { useState } from "react";
 import { sessions } from "../../api";
-import { PageHeader } from "../../components/page";
+import { PageBody, PageHeader } from "../../components/page";
 import { describeUserAgent } from "./user-agent";
 import "./sessions.css";
 
@@ -75,12 +75,13 @@ function SessionsPage() {
         description="Browsers and devices signed in to your account. Revoke any you don't recognize."
         actions={
           others.length > 0 ? (
-            <Button variant="outline" onClick={() => setRevokingOthers(true)}>
+            <Button variant="outline" size="sm" onClick={() => setRevokingOthers(true)}>
               Sign out other devices
             </Button>
           ) : undefined
         }
       />
+      <PageBody width="narrow">
 
       {list.isLoading ? (
         <Card>
@@ -172,6 +173,7 @@ function SessionsPage() {
         confirmLabel="Sign out others"
         onConfirm={revokeOthers}
       />
+      </PageBody>
     </>
   );
 }

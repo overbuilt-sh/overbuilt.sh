@@ -1,14 +1,3 @@
-.tokens-back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.tokens-back svg {
-  width: 0.875rem;
-  height: 0.875rem;
-}
-
 .tokens-table td:first-child,
 .tokens-table th:first-child {
   padding-left: var(--space-5);

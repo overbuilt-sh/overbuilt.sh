@@ -1,7 +1,7 @@
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@overbuilt/ui";
 import type { ReactNode } from "react";
 
-export { PageHeader } from "@overbuilt/shell";
+export { PageBody, PageHeader } from "@overbuilt/shell";
 
 /** The single centered card of the sign-in, sign-up and email landing pages. */
 export function AuthCard({
