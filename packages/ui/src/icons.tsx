@@ -269,6 +269,30 @@ export const GlobeIcon = makeIcon(
     <path d="M3 12h18M12 3c2.5 2.5 3.7 5.5 3.7 9s-1.2 6.5-3.7 9c-2.5-2.5-3.7-5.5-3.7-9S9.5 5.5 12 3z" />
   </>,
 );
+/* Text formatting, for Markdown editors. */
+export const BoldIcon = makeIcon("Bold", <path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z" />);
+export const ItalicIcon = makeIcon("Italic", <path d="M10 5h8M6 19h8M14.5 5l-5 14" />);
+export const StrikethroughIcon = makeIcon(
+  "Strikethrough",
+  <path d="M4 12h16M16.5 7.5C16 6 14.4 5 12.2 5 9.6 5 7.8 6.3 7.8 8.2c0 1.4.9 2.4 2.7 3M8 16.3c.6 1.6 2.3 2.7 4.4 2.7 2.7 0 4.6-1.4 4.6-3.4 0-.9-.3-1.6-.9-2.1" />,
+);
+export const HeadingIcon = makeIcon("Heading", <path d="M6 4.5v15M18 4.5v15M6 12h12" />);
+export const QuoteIcon = makeIcon(
+  "Quote",
+  <path d="M4.5 18v-4.5c0-3.5 1.5-6 4.5-7.5M4.5 13.5H9V18H4.5zM14 18v-4.5c0-3.5 1.5-6 4.5-7.5M14 13.5h4.5V18H14z" />,
+);
+export const ListOrderedIcon = makeIcon(
+  "ListOrdered",
+  <path d="M10 6.5h10M10 12h10M10 17.5h10M4 5l1.5-.5V9M4 9h3M4 14.5c0-.8.7-1.2 1.4-1.2.8 0 1.4.5 1.4 1.1 0 1.2-2.8 2-2.8 3.6h2.9" />,
+);
+export const ListChecksIcon = makeIcon("ListChecks", <path d="M11 6.5h9M11 12h9M11 17.5h9M3.5 6.5l1.5 1.5 3-3M3.5 12l1.5 1.5 3-3M3.5 17.5l1.5 1.5 3-3" />);
+export const SquareCodeIcon = makeIcon(
+  "SquareCode",
+  <>
+    <rect x="3.5" y="3.5" width="17" height="17" rx="2.5" />
+    <path d="M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5" />
+  </>,
+);
 export const ListIcon = makeIcon(
   "List",
   <>
