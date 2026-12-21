@@ -1014,3 +1014,46 @@ async fn reconnecting_an_app_replaces_its_connection() {
     let connections = json(get(&app, &browser, "/identity/v1/connections").await).await;
     assert_eq!(connections["connections"].as_array().unwrap().len(), 1);
 }
+
+async fn waitlist(app: &TestApp) -> Vec<String> {
+    sqlx::query_scalar("SELECT email FROM waitlist ORDER BY email")
+        .fetch_all(&app.db.pool)
+        .await
+        .expect("the waitlist")
+}
+
+#[tokio::test]
+async fn joins_the_waitlist_signed_out() {
+    let app = TestApp::spawn::<Identity>().await;
+    let response = post(
+        &app,
+        &TestApp::client(),
+        "/identity/v1/waitlist",
+        json!({ "email": "Ada@Example.COM" }),
+    )
+    .await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(json(response).await, json!({ "accepted": true }));
+    assert_eq!(waitlist(&app).await, ["ada@example.com"]);
+}
+
+#[tokio::test]
+async fn keeps_an_address_once_and_answers_the_same() {
+    let app = TestApp::spawn::<Identity>().await;
+    for email in ["ada@example.com", "ADA@example.com", "ada@example.com"] {
+        let response = post(&app, &TestApp::client(), "/identity/v1/waitlist", json!({ "email": email })).await;
+        assert_eq!(response.status(), 200, "{email}");
+        assert_eq!(json(response).await, json!({ "accepted": true }));
+    }
+    assert_eq!(waitlist(&app).await, ["ada@example.com"]);
+}
+
+#[tokio::test]
+async fn rejects_what_isnt_an_address() {
+    let app = TestApp::spawn::<Identity>().await;
+    for body in [json!({ "email": "not-an-email" }), json!({ "email": "" }), json!({})] {
+        let response = post(&app, &TestApp::client(), "/identity/v1/waitlist", body.clone()).await;
+        assert!(response.status().is_client_error(), "{body}: {}", response.status());
+    }
+    assert!(waitlist(&app).await.is_empty());
+}

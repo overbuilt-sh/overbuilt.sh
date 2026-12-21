@@ -395,3 +395,23 @@ interface OAuth {
     | Forbidden
     | NotFound;
 }
+
+// Waitlist
+
+model JoinWaitlist {
+  @format("email") @maxLength(254) email: string;
+}
+
+model JoinWaitlistRequest {
+  @body entry: JoinWaitlist;
+}
+
+/** Early access to what Overbuilt builds next. Public: no account needed. */
+interface Waitlist {
+  /**
+   * Adds an address to the waitlist. An address is kept once, in any case; the
+   * answer is the same whether or not it was already there, so the list can't
+   * be probed.
+   */
+  @post @route("/waitlist") join(...JoinWaitlistRequest): Accepted;
+}
