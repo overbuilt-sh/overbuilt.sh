@@ -293,6 +293,18 @@ export const SquareCodeIcon = makeIcon(
     <path d="M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5" />
   </>,
 );
+export const ImageIcon = makeIcon(
+  "Image",
+  <>
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+    <circle cx="9" cy="10" r="1.75" />
+    <path d="m20.5 16-4.5-4.5-8.5 8" />
+  </>,
+);
+export const PaperclipIcon = makeIcon(
+  "Paperclip",
+  <path d="m20 11.5-7.8 7.8a4.75 4.75 0 0 1-6.7-6.7l7.8-7.8a3.15 3.15 0 0 1 4.5 4.5l-7.6 7.6a1.6 1.6 0 0 1-2.25-2.25l7-7" />,
+);
 export const ListIcon = makeIcon(
   "List",
   <>

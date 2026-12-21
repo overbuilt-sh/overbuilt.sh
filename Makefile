@@ -21,7 +21,7 @@ CARGO_SCOPE = $(if $(SERVICE),-p $(SERVICE),--workspace)
 CONTRACT_SOURCES := $(shell find contracts -name '*.tsp' 2>/dev/null) onkt.toml
 
 .DEFAULT_GOAL := help
-.PHONY: help install contracts contracts-check db db-down db-shell dev run migrate api test check fmt lint new-service image clean require-service \
+.PHONY: cdn-sync help install contracts contracts-check db db-down db-shell dev run migrate api test check fmt lint new-service image clean require-service \
 	web-dev web-check web-build web-test require-app
 
 help: ## Show the targets
@@ -109,6 +109,9 @@ web-check: contracts ## Typecheck, test and build every frontend package
 
 web-build: contracts ## Build every app as a static site into apps/<app>/dist (set VITE_API_URL and friends for production)
 	pnpm --filter "./apps/*" build
+
+cdn-sync: ## Publish cdn/ to https://cdn.overbuilt.sh (needs R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY; CI does this on merge)
+	./scripts/cdn-sync.sh
 
 new-service: ## Scaffold a service from templates/service: make new-service NAME=billing
 	@./scripts/new-service.sh "$(NAME)"

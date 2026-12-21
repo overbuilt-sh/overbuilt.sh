@@ -1,8 +1,9 @@
 # Every push to main ships: the api to ECS, the frontends to Cloudflare Pages,
-# then a GitHub release. The api deploy works as Partials' does: push the image
-# tagged with the commit (and latest), register a task definition revision
-# using it, and point the service at it. The infrastructure lives in the
-# overbuilt-sh/infrastructure repo (modules/overbuilt).
+# cdn/ to R2 (cdn.overbuilt.sh), then a GitHub release. The api deploy works as
+# Partials' does: push the image tagged with the commit (and latest), register
+# a task definition revision using it, and point the service at it. The
+# infrastructure lives in the overbuilt-sh/infrastructure repo
+# (modules/overbuilt).
 name: Deploy
 
 on:
@@ -108,9 +109,22 @@ jobs:
           npx --yes wrangler@4 pages deploy apps/${{ matrix.app }}/dist
           --project-name overbuilt-${{ matrix.app }} --branch main --commit-hash "$GITHUB_SHA"
 
+  cdn:
+    name: CDN
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # Fonts and other static files in cdn/, to https://cdn.overbuilt.sh.
+      - name: Publish cdn/ to R2
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: ./scripts/cdn-sync.sh
+
   release:
     name: Release
-    needs: [api, web]
+    needs: [api, web, cdn]
     runs-on: ubuntu-latest
     permissions:
       contents: write

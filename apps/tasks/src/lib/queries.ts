@@ -1,4 +1,4 @@
-import { errorMessage, useMutation, useQuery, type UseMutationOptions } from "@overbuilt/runtime";
+import { apiRequest, errorMessage, useMutation, useQuery, type UseMutationOptions } from "@overbuilt/runtime";
 import { toast } from "@overbuilt/ui";
 import { useEffect, useState } from "react";
 import { commentsApi, homeApi, projectsApi, tasksApi, workspacesApi } from "../api";
@@ -143,4 +143,22 @@ export type TaskPatch = Partial<{
 
 export function updateTask(id: string, patch: TaskPatch) {
   return tasksApi.updateTask({ id, ...patch }).then(m.task);
+}
+
+/** The largest file the api takes. */
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Adds a file to a task and resolves to the Markdown that shows it (an
+ * image) or links to it (anything else). Only people who can see the task
+ * can open it. The upload is the raw file, which generated clients can't send.
+ */
+export async function uploadFile(taskId: string, file: File): Promise<string> {
+  const uploaded = await apiRequest<{ markdown: string }>({
+    method: "POST",
+    path: "/tasks/v1/uploads",
+    query: { task_id: taskId, name: file.name || "file" },
+    body: file,
+  });
+  return uploaded.markdown;
 }

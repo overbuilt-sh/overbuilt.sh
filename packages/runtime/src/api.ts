@@ -63,6 +63,7 @@ export interface ApiRequest {
   /** Full API path, such as /identity/v1/tokens. */
   path: string;
   query?: Record<string, string | number | boolean | undefined | null>;
+  /** Sent as JSON, or as is for a Blob or File (an upload), with its type. */
   body?: unknown;
   signal?: AbortSignal;
 }
@@ -80,7 +81,10 @@ export async function apiRequest<T = unknown>({ method, path, query, body, signa
   const qs = params.toString();
   const init: RequestInit = { method, headers: { Accept: "application/json" } };
   if (signal) init.signal = signal;
-  if (body !== undefined) {
+  if (body instanceof Blob) {
+    init.body = body;
+    init.headers = { ...init.headers, "Content-Type": body.type || "application/octet-stream" };
+  } else if (body !== undefined) {
     init.body = JSON.stringify(body);
     init.headers = { ...init.headers, "Content-Type": "application/json" };
   }
