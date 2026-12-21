@@ -27,7 +27,7 @@ crates/kit-test           test helpers: a database per test, the service in-proc
 crates/contracts          the onekit-generated Rust, included from gen/ (not committed)
 templates/service/        what `make new-service` copies
 packages/ui               @overbuilt/ui: design tokens, base styles, icons and React primitives
-packages/runtime          @overbuilt/runtime: features, router, data hooks, session, schema-driven UI
+packages/runtime          @overbuilt/runtime: features, router, data hooks, session
 packages/shell            @overbuilt/shell: the chrome every app shares (nav, app switcher, user menu)
 apps/<app>/               frontends (Vite + React), each a list of features
 docs/brand/               the logo: mark and wordmark, as SVG and PNG (in code: OverbuiltMark, OverbuiltWordmark)

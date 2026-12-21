@@ -17,7 +17,6 @@ export default defineConfig({
     alias: {
       // Generated from contracts/ by `make contracts`; never committed.
       "@contracts": repo("gen/ts"),
-      "@openapi": repo("gen/openapi"),
     },
   },
   server: {

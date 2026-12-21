@@ -167,7 +167,6 @@ export function TokensPage() {
           try {
             await tokens.revokeToken({ id: revoking.id ?? "" });
             await queryClient.invalidate(TOKENS_KEY);
-            await queryClient.invalidate(["api", "identity"]);
             toast.success("Token revoked", `${revoking.name} no longer works.`);
           } catch (err) {
             toast.error("Couldn't revoke the token", errorMessage(err));

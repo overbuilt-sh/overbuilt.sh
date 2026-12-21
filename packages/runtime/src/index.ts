@@ -22,24 +22,3 @@ export type { Session, SessionStatus, SessionUser } from "./session";
 export { isAllowedReturnTo, safeReturnTo, signInUrl } from "./return-to";
 export { formatDate, formatDateTime, formatRelative } from "./format";
 
-// Schema-driven features
-export { derivedFeatureId, featuresFromOpenApi } from "./schema/features";
-export type { OpenApiInput, SchemaFeatureOptions } from "./schema/features";
-export { fillPath, groupOperations, isListOperation, listItems, modelFromDocs, operationFields, queryKeyFor } from "./schema/derive";
-export type { GroupModel, ResourceModel, StandaloneKind, StandaloneModel } from "./schema/derive";
-export {
-  columnsFromSchema,
-  fieldFromSchema,
-  fieldsFromSchema,
-  humanize,
-  initialValues,
-  singular,
-  toPayload,
-  validateValues,
-} from "./schema/fields";
-export type { Column, FieldSpec, FieldValue, FormValues } from "./schema/fields";
-export { collectOperations, normalizeDocs, resolveSchema } from "./schema/openapi";
-export type { JsonSchema, OpenApiDocument, Operation } from "./schema/openapi";
-export { SchemaField, SchemaFields } from "./schema/form";
-export { CellValue, GroupPage, MethodBadge, OperationDialog, ResourceView, ResultView, StandaloneView } from "./schema/views";
-export type { OperationOverrides, OperationViewProps } from "./schema/views";
