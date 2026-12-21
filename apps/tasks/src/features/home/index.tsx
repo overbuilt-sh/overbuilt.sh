@@ -1,7 +1,7 @@
 import { Link, defineFeature, errorMessage, formatRelative, useUser } from "@overbuilt/runtime";
 import { BellIcon, Button, CheckCircleIcon, HomeIcon, Skeleton, UserPlusIcon, toast } from "@overbuilt/ui";
 import { useMemo } from "react";
-import { projectsApi } from "../../api";
+import { projectsApi, workspacesApi } from "../../api";
 import { LoadError } from "../../components/atoms";
 import { QuickAdd } from "../../components/QuickAdd";
 import { TaskList, TaskListSkeleton } from "../../components/TaskList";
@@ -10,7 +10,7 @@ import { useProjectLookup } from "../../components/views";
 import { parseISODate } from "../../lib/dates";
 import { REASON_LABELS, extraReasons, groupAttention } from "../../lib/grouping";
 import type { AttentionItem, Invitation } from "../../lib/model";
-import { useAttention, useTasksMutation, useToday } from "../../lib/queries";
+import { useAttention, useTasksMutation, useToday, useWorkspaceInvitations } from "../../lib/queries";
 import "./home.css";
 
 /*
@@ -66,7 +66,7 @@ function HomePage() {
 
       <QuickAdd placeholder="Add a task to your inbox" />
 
-      {attention.data && attention.data.invitations.length > 0 ? <Invitations invitations={attention.data.invitations} /> : null}
+      <Invitations projectInvitations={attention.data?.invitations ?? []} />
 
       {attention.isLoading ? (
         <div className="home-loading">
@@ -135,7 +135,10 @@ function summaryLine(counts: { overdue: number; today: number }, total: number):
   return parts.length ? `${rest}: ${parts.join(", ")}.` : `${rest}.`;
 }
 
-function Invitations({ invitations }: { invitations: Invitation[] }) {
+function Invitations({ projectInvitations }: { projectInvitations: Invitation[] }) {
+  const workspaceInvitations = useWorkspaceInvitations();
+  const invitations = [...(workspaceInvitations.data ?? []), ...projectInvitations];
+  if (invitations.length === 0) return null;
   return (
     <section className="home-invites" aria-labelledby="invites-heading">
       <h2 id="invites-heading" className="tk-section-title">
@@ -152,11 +155,15 @@ function Invitations({ invitations }: { invitations: Invitation[] }) {
 }
 
 function InvitationCard({ invitation }: { invitation: Invitation }) {
-  const accept = useTasksMutation(() => projectsApi.acceptInvitation({ id: invitation.id }), {
+  const workspace = invitation.kind === "workspace";
+  const accept = useTasksMutation(
+    () => (workspace ? workspacesApi.acceptWorkspaceInvitation({ id: invitation.id }) : projectsApi.acceptInvitation({ id: invitation.id })),
+    {
     onSuccess: () => toast.success(`You joined ${invitation.projectName}`),
-    onError: (e) => toast.error("Couldn't accept the invitation", errorMessage(e)),
-  });
-  const decline = useTasksMutation(() => projectsApi.declineInvitation({ id: invitation.id }), {
+      onError: (e) => toast.error("Couldn't accept the invitation", errorMessage(e)),
+    },
+  );
+  const decline = useTasksMutation(() => (workspace ? workspacesApi.declineWorkspaceInvitation({ id: invitation.id }) : projectsApi.declineInvitation({ id: invitation.id })), {
     onSuccess: () => toast("Invitation declined"),
     onError: (e) => toast.error("Couldn't decline the invitation", errorMessage(e)),
   });
@@ -167,7 +174,9 @@ function InvitationCard({ invitation }: { invitation: Invitation }) {
       </span>
       <div className="home-invite-text">
         <p>
-          <strong>{invitation.invitedBy.name}</strong> invited you to <strong>{invitation.projectName}</strong>
+          <strong>{invitation.invitedBy.name}</strong> invited you to {workspace ? "the workspace " : null}
+          <strong>{invitation.projectName}</strong>
+          {workspace ? " and its projects" : null}
         </p>
         <p className="tk-quiet">{formatRelative(invitation.createdAt)}</p>
       </div>

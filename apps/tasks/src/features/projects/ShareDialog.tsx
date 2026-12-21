@@ -1,56 +1,119 @@
 import { errorMessage, formatRelative, navigate, useQueryClient, useUser } from "@overbuilt/runtime";
 import { Avatar, Button, ConfirmDialog, Dialog, Field, Input, MailIcon, Skeleton, XIcon, toast } from "@overbuilt/ui";
 import { useState, type FormEvent } from "react";
-import { projectsApi } from "../../api";
+import { projectsApi, workspacesApi } from "../../api";
 import { LoadError } from "../../components/atoms";
-import type { Member, Project } from "../../lib/model";
-import { TASKS_KEY, useProject, useTasksMutation } from "../../lib/queries";
+import type { Invitation, Member, Project, Workspace } from "../../lib/model";
+import { TASKS_KEY, useProject, useTasksMutation, useWorkspace } from "../../lib/queries";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Members of a project, invitations by email, and removing or leaving. */
 export function ShareDialog({ open, onOpenChange, project }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project }) {
-  const me = useUser();
   const detail = useProject(open ? project.id : undefined);
-  const owner = project.role === "owner";
+  return (
+    <ShareDialogView
+      open={open}
+      onOpenChange={onOpenChange}
+      kind="project"
+      name={project.name}
+      owner={project.role === "owner"}
+      description="Members see every task in the project and can add, edit and comment."
+      detail={detail}
+      invite={(email) => projectsApi.invite({ id: project.id, email })}
+      cancel={(invitationId) => projectsApi.cancelInvitation({ id: project.id, invitationId })}
+      remove={(userId) => projectsApi.removeMember({ id: project.id, userId })}
+    />
+  );
+}
+
+/** Members of a workspace: they can see and work in every project inside it. */
+export function WorkspaceShareDialog({ open, onOpenChange, workspace }: { open: boolean; onOpenChange: (open: boolean) => void; workspace: Workspace }) {
+  const detail = useWorkspace(open ? workspace.id : undefined);
+  return (
+    <ShareDialogView
+      open={open}
+      onOpenChange={onOpenChange}
+      kind="workspace"
+      name={workspace.name}
+      owner={workspace.role === "owner"}
+      description="Members see every project in the workspace, including ones added later, and can work in them."
+      detail={detail}
+      invite={(email) => workspacesApi.inviteToWorkspace({ id: workspace.id, email })}
+      cancel={(invitationId) => workspacesApi.cancelWorkspaceInvitation({ id: workspace.id, invitationId })}
+      remove={(userId) => workspacesApi.removeWorkspaceMember({ id: workspace.id, userId })}
+    />
+  );
+}
+
+interface ShareDetail {
+  isLoading: boolean;
+  isError: boolean;
+  error: unknown;
+  data?: { members: Member[]; invitations: Invitation[] } | undefined;
+  refetch: () => unknown;
+}
+
+function ShareDialogView({
+  open,
+  onOpenChange,
+  kind,
+  name,
+  owner,
+  description,
+  detail,
+  invite,
+  cancel,
+  remove,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  kind: "project" | "workspace";
+  name: string;
+  owner: boolean;
+  description: string;
+  detail: ShareDetail;
+  invite: (email: string) => Promise<unknown>;
+  cancel: (invitationId: string) => Promise<unknown>;
+  remove: (userId: string) => Promise<unknown>;
+}) {
+  const me = useUser();
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [removing, setRemoving] = useState<Member | null>(null);
   const queryClient = useQueryClient();
 
-  const invite = useTasksMutation((address: string) => projectsApi.invite({ id: project.id, email: address }), {
+  const inviteMutation = useTasksMutation((address: string) => invite(address), {
     onSuccess: (_, address) => {
       setEmail("");
       toast.success("Invitation sent", `We emailed ${address}.`);
     },
     onError: (e) => setError(errorMessage(e)),
   });
-  const cancel = useTasksMutation((invitationId: string) => projectsApi.cancelInvitation({ id: project.id, invitationId }), {
-    errorTitle: "Couldn't cancel the invitation",
-  });
+  const cancelMutation = useTasksMutation((invitationId: string) => cancel(invitationId), { errorTitle: "Couldn't cancel the invitation" });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const address = email.trim();
     if (!EMAIL.test(address)) return setError("Enter an email address, like sam@example.com.");
-    if (address.toLowerCase() === (me.email ?? "").toLowerCase()) return setError("That's you. You're already in this project.");
+    if (address.toLowerCase() === (me.email ?? "").toLowerCase()) return setError(`That's you. You're already in this ${kind}.`);
     if (detail.data?.members.some((m) => m.person.email.toLowerCase() === address.toLowerCase())) return setError("They're already a member.");
     setError(undefined);
-    invite.mutate(address);
+    inviteMutation.mutate(address);
   };
 
-  const remove = async (member: Member) => {
+  const removeMember = async (member: Member) => {
     const self = member.person.id === me.id;
     try {
-      await projectsApi.removeMember({ id: project.id, userId: member.person.id });
+      await remove(member.person.id);
     } catch (e) {
-      toast.error(self ? "Couldn't leave the project" : "Couldn't remove them", errorMessage(e));
+      toast.error(self ? `Couldn't leave the ${kind}` : "Couldn't remove them", errorMessage(e));
       throw e;
     }
     if (self) {
       onOpenChange(false);
       navigate("/", { replace: true });
-      toast(`You left ${project.name}`);
+      toast(`You left ${name}`);
     } else {
       toast.success(`Removed ${member.person.name}`);
     }
@@ -59,16 +122,17 @@ export function ShareDialog({ open, onOpenChange, project }: { open: boolean; on
 
   const members = detail.data?.members ?? [];
   const invitations = detail.data?.invitations ?? [];
+  const leaving = removing?.person.id === me.id;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={`Share “${project.name}”`} description="Members see every task in the project and can add, edit and comment." size="lg">
+    <Dialog open={open} onOpenChange={onOpenChange} title={`Share “${name}”`} description={description} size="lg">
       <div className="share">
         {owner ? (
           <form onSubmit={submit} noValidate className="share-invite">
             <Field label="Invite by email" error={error} hint={error ? undefined : "They'll get an email, and see the invitation when they sign in with that address."}>
               <div className="share-invite-row">
                 <Input type="email" value={email} onChange={(e) => setEmail(e.currentTarget.value)} placeholder="name@example.com" autoComplete="off" maxLength={254} />
-                <Button type="submit" loading={invite.isPending}>
+                <Button type="submit" loading={inviteMutation.isPending}>
                   <MailIcon />
                   Invite
                 </Button>
@@ -76,7 +140,7 @@ export function ShareDialog({ open, onOpenChange, project }: { open: boolean; on
             </Field>
           </form>
         ) : (
-          <p className="tk-quiet">Only the project's owner can invite people.</p>
+          <p className="tk-quiet">Only the {kind}'s owner can invite people.</p>
         )}
 
         {detail.isLoading ? (
@@ -105,8 +169,11 @@ export function ShareDialog({ open, onOpenChange, project }: { open: boolean; on
                         </strong>
                         <span>{m.person.email}</span>
                       </div>
-                      <span className="share-role">{m.role === "owner" ? "Owner" : "Member"}</span>
-                      {self && m.role !== "owner" ? (
+                      <span className="share-role">{m.role === "owner" ? "Owner" : m.viaWorkspace ? "Via workspace" : "Member"}</span>
+                      {m.viaWorkspace ? (
+                        // They're here through the workspace; manage them there.
+                        <span className="share-action-space" aria-hidden="true" />
+                      ) : self && m.role !== "owner" ? (
                         <Button variant="outline" size="sm" onClick={() => setRemoving(m)}>
                           Leave
                         </Button>
@@ -137,7 +204,7 @@ export function ShareDialog({ open, onOpenChange, project }: { open: boolean; on
                         <strong>{inv.email}</strong>
                         <span>Invited {formatRelative(inv.createdAt)}</span>
                       </div>
-                      <Button variant="ghost" size="sm" onClick={() => cancel.mutate(inv.id)} aria-label={`Cancel the invitation to ${inv.email}`}>
+                      <Button variant="ghost" size="sm" onClick={() => cancelMutation.mutate(inv.id)} aria-label={`Cancel the invitation to ${inv.email}`}>
                         <XIcon />
                         Cancel
                       </Button>
@@ -152,14 +219,18 @@ export function ShareDialog({ open, onOpenChange, project }: { open: boolean; on
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
-        title={removing?.person.id === me.id ? `Leave “${project.name}”?` : `Remove ${removing?.person.name}?`}
+        title={leaving ? `Leave “${name}”?` : `Remove ${removing?.person.name}?`}
         description={
-          removing?.person.id === me.id
-            ? "You'll lose access to its tasks. The owner can invite you again."
-            : "They'll lose access to the project and its tasks. You can invite them again later."
+          kind === "workspace"
+            ? leaving
+              ? "You'll lose access to its projects, unless one was shared with you directly. The owner can invite you again."
+              : "They'll lose access to its projects, unless one was shared with them directly. You can invite them again later."
+            : leaving
+              ? "You'll lose access to its tasks. The owner can invite you again."
+              : "They'll lose access to the project and its tasks. You can invite them again later."
         }
-        confirmLabel={removing?.person.id === me.id ? "Leave project" : "Remove"}
-        onConfirm={() => (removing ? remove(removing) : undefined)}
+        confirmLabel={leaving ? `Leave ${kind}` : "Remove"}
+        onConfirm={() => (removing ? removeMember(removing) : undefined)}
       />
     </Dialog>
   );

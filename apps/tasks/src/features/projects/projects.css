@@ -58,6 +58,92 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Workspaces: a folding row, its projects indented beneath. */
+.proj-ws-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.proj-ws-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 2rem;
+  padding: 0 2rem 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: left;
+}
+
+.proj-ws-toggle:hover {
+  background: var(--accent);
+}
+
+.proj-ws-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.proj-ws-toggle .proj-side-shared {
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--muted-foreground);
+}
+
+.proj-ws-chevron {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  transition: transform var(--duration-fast) ease;
+}
+
+.proj-ws-chevron[data-open] {
+  transform: rotate(90deg);
+}
+
+.proj-ws-menu {
+  position: absolute;
+  right: 0.25rem;
+}
+
+.proj-ws-menu > .ob-button {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--muted-foreground);
+  opacity: 0;
+}
+
+.proj-ws-row:hover .proj-ws-menu > .ob-button,
+.proj-ws-menu > .ob-button:focus-visible,
+.proj-ws-menu > .ob-button[aria-expanded="true"] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .proj-ws-menu > .ob-button {
+    opacity: 1;
+  }
+}
+
+.proj-ws-projects {
+  margin-left: 0.875rem;
+  padding-left: var(--space-1);
+  border-left: 1px solid var(--border);
+}
+
+.proj-ws-empty {
+  width: calc(100% - 0.875rem);
+  margin-left: 0.875rem;
+  height: 1.75rem;
+  font-size: var(--text-xs);
+}
+
 .proj-side-loading {
   display: grid;
   gap: var(--space-2);

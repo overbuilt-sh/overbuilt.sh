@@ -22,11 +22,12 @@ use serde_json::{Value, json};
 
 use crate::App;
 use crate::contexts::comments::comment_dto;
-use crate::contexts::projects::project_dtos;
+use crate::contexts::projects::application::ProjectChanges;
+use crate::contexts::projects::{project_dtos, workspace_dto};
 use crate::contexts::tasks::application::{Link, TaskChanges};
 use crate::contexts::tasks::{ListFilters, list, new_task, task_dtos, task_id};
 use crate::http::{id, parse_date, parse_timestamp};
-use crate::kernel::{Actor, Error, ProjectId, UserId};
+use crate::kernel::{Actor, Error, ProjectId, UserId, WorkspaceId};
 
 const PATH: &str = "/tasks/v1/mcp";
 const METADATA_PATH: &str = "/.well-known/oauth-protected-resource/tasks/v1/mcp";
@@ -188,7 +189,7 @@ fn initialize(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": "overbuilt-tasks", "title": "Overbuilt Tasks", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Overbuilt Tasks: the user's projects and tasks. Start with what_needs_attention or list_projects. \
+        "instructions": "Overbuilt Tasks: the user's projects and tasks. Start with what_needs_attention or list_projects. Projects can be grouped in workspaces (list_workspaces); everyone in a workspace can work in its projects. \
             Tasks without a project go to the user's inbox. Statuses: todo, in_progress, waiting, done, cancelled. \
             Priorities: none, low, medium, high, urgent. Dates are YYYY-MM-DD; times are RFC 3339 in UTC.",
     })
@@ -232,6 +233,21 @@ struct CreateProjectArgs {
     name: String,
     description: Option<String>,
     color: Option<String>,
+    workspace_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateWorkspaceArgs {
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MoveProjectArgs {
+    project_id: String,
+    /// None (null) moves it back to the top level.
+    workspace_id: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -337,11 +353,48 @@ impl Mcp {
                 json!({ "projects": to_json(&project_dtos(app, &views).await?) })
             }
             "create_project" => {
-                let CreateProjectArgs { name, description, color } = args(arguments)?;
+                let CreateProjectArgs {
+                    name,
+                    description,
+                    color,
+                    workspace_id,
+                } = args(arguments)?;
+                let workspace = workspace_id
+                    .as_deref()
+                    .map(|raw| id(raw, WorkspaceId::parse, "workspace"))
+                    .transpose()?;
                 let view = app
                     .projects
-                    .create(actor, &name, description.as_deref().unwrap_or_default(), color.as_deref())
+                    .create(
+                        actor,
+                        &name,
+                        description.as_deref().unwrap_or_default(),
+                        color.as_deref(),
+                        workspace,
+                    )
                     .await?;
+                to_json(&project_dtos(app, &[view]).await?.remove(0))
+            }
+            "list_workspaces" => {
+                let views = app.projects.workspaces(actor).await?;
+                json!({ "workspaces": views.iter().map(|view| to_json(&workspace_dto(view))).collect::<Vec<_>>() })
+            }
+            "create_workspace" => {
+                let CreateWorkspaceArgs { name } = args(arguments)?;
+                to_json(&workspace_dto(&app.projects.create_workspace(actor, &name).await?))
+            }
+            "move_project" => {
+                let MoveProjectArgs { project_id, workspace_id } = args(arguments)?;
+                let project = id(&project_id, ProjectId::parse, "project")?;
+                let workspace = workspace_id
+                    .as_deref()
+                    .map(|raw| id(raw, WorkspaceId::parse, "workspace"))
+                    .transpose()?;
+                let changes = ProjectChanges {
+                    workspace: Some(workspace),
+                    ..ProjectChanges::default()
+                };
+                let view = app.projects.update(actor, project, changes).await?;
                 to_json(&project_dtos(app, &[view]).await?.remove(0))
             }
             "list_tasks" => {
@@ -504,13 +557,24 @@ fn tools() -> Value {
         { "name": "what_needs_attention", "title": "What needs attention",
           "description": "The user's open tasks that need attention now (overdue, due today or soon, reminded, newly assigned, commented on, urgent), most pressing first, with the reasons.",
           "inputSchema": object(json!({ "today": date("The user's local date, so \"today\" is theirs.") }), &[]), "annotations": read },
-        { "name": "list_projects", "title": "List projects", "description": "The user's projects, inbox first, with open task counts.",
+        { "name": "list_projects", "title": "List projects",
+          "description": "The user's projects, inbox first, with open task counts. workspace_id says which workspace a project is grouped in.",
           "inputSchema": object(json!({ "include_archived": { "type": "boolean" } }), &[]), "annotations": read },
-        { "name": "create_project", "title": "Create a project", "description": "Creates a project owned by the user.",
+        { "name": "create_project", "title": "Create a project", "description": "Creates a project owned by the user, at the top level or in one of their workspaces.",
           "inputSchema": object(json!({
               "name": { "type": "string", "maxLength": 80 }, "description": { "type": "string" },
               "color": { "type": "string", "enum": ["gray", "red", "orange", "amber", "green", "teal", "blue", "indigo", "violet", "pink"] },
+              "workspace_id": { "type": "string", "description": "Create it in this workspace." },
           }), &["name"]), "annotations": write },
+        { "name": "list_workspaces", "title": "List workspaces",
+          "description": "The user's workspaces: named groups of projects. Everyone in a workspace can see and work in its projects.",
+          "inputSchema": object(json!({}), &[]), "annotations": read },
+        { "name": "create_workspace", "title": "Create a workspace", "description": "Creates a workspace owned by the user, to group projects in.",
+          "inputSchema": object(json!({ "name": { "type": "string", "maxLength": 80 } }), &["name"]), "annotations": write },
+        { "name": "move_project", "title": "Move a project to a workspace",
+          "description": "Puts a project the user owns in one of their workspaces, which shares it with everyone there. A null workspace_id moves it back to the top level.",
+          "inputSchema": object(json!({ "project_id": id("project"), "workspace_id": nullable(id("workspace")) }), &["project_id", "workspace_id"]),
+          "annotations": write },
         { "name": "list_tasks", "title": "List tasks",
           "description": "Tasks the user can see. Without a project, across all projects, most urgent first. Open tasks only unless status says otherwise (\"all\", or comma-separated statuses).",
           "inputSchema": object(json!({

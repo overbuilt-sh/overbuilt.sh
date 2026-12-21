@@ -1,5 +1,7 @@
-//! Project use cases. Every one takes the acting person and checks both their
-//! membership (not a member: not found) and their credential's grants.
+//! Project and workspace use cases. Every one takes the acting person and
+//! checks both their membership (not a member: not found) and their
+//! credential's grants. Someone is in a project when they were invited to it,
+//! or when they're in the workspace it's grouped in.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -7,10 +9,10 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, Utc};
 use futures_util::future::BoxFuture;
 
-pub use super::domain::{Color, Invitation, Membership, Project, Role};
+pub use super::domain::{Color, Invitation, Membership, Project, Role, Workspace, WorkspaceInvitation, WorkspaceMember};
 use crate::contexts::feed::application::{Activity, Feed};
 use crate::contexts::people::application::People;
-use crate::kernel::{Actor, Error, InvitationId, Permission, ProjectId, Result, UserId, invalid};
+use crate::kernel::{Actor, Error, InvitationId, Permission, ProjectId, Result, UserId, WorkspaceId, invalid};
 
 pub trait ProjectStore: Send + Sync {
     fn insert<'a>(&'a self, project: &'a Project, owner: &'a Membership) -> BoxFuture<'a, anyhow::Result<()>>;
@@ -32,6 +34,26 @@ pub trait ProjectStore: Send + Sync {
     fn project_invitations(&self, project: ProjectId) -> BoxFuture<'_, anyhow::Result<Vec<Invitation>>>;
     fn invitations_to<'a>(&'a self, email: &'a str) -> BoxFuture<'a, anyhow::Result<Vec<Invitation>>>;
     fn delete_invitation(&self, id: InvitationId) -> BoxFuture<'_, anyhow::Result<bool>>;
+
+    fn insert_workspace<'a>(&'a self, workspace: &'a Workspace, owner: &'a WorkspaceMember) -> BoxFuture<'a, anyhow::Result<()>>;
+    fn workspace(&self, id: WorkspaceId) -> BoxFuture<'_, anyhow::Result<Option<Workspace>>>;
+    fn save_workspace<'a>(&'a self, workspace: &'a Workspace, now: DateTime<Utc>) -> BoxFuture<'a, anyhow::Result<()>>;
+    /// Deletes the workspace; its projects move back to the top level.
+    fn delete_workspace(&self, id: WorkspaceId) -> BoxFuture<'_, anyhow::Result<()>>;
+    fn workspace_role(&self, workspace: WorkspaceId, user: UserId) -> BoxFuture<'_, anyhow::Result<Option<Role>>>;
+    fn workspaces_of(&self, user: UserId) -> BoxFuture<'_, anyhow::Result<Vec<(Workspace, Role)>>>;
+    fn workspace_members(&self, workspace: WorkspaceId) -> BoxFuture<'_, anyhow::Result<Vec<WorkspaceMember>>>;
+    fn workspace_member_counts<'a>(&'a self, workspaces: &'a [WorkspaceId]) -> BoxFuture<'a, anyhow::Result<HashMap<WorkspaceId, i64>>>;
+    fn workspace_projects(&self, workspace: WorkspaceId) -> BoxFuture<'_, anyhow::Result<Vec<ProjectId>>>;
+    /// Adds a member; false if they already were one.
+    fn add_workspace_member<'a>(&'a self, member: &'a WorkspaceMember) -> BoxFuture<'a, anyhow::Result<bool>>;
+    fn remove_workspace_member(&self, workspace: WorkspaceId, user: UserId) -> BoxFuture<'_, anyhow::Result<bool>>;
+    /// Saves an invitation; false if that address is already invited.
+    fn insert_workspace_invitation<'a>(&'a self, invitation: &'a WorkspaceInvitation) -> BoxFuture<'a, anyhow::Result<bool>>;
+    fn workspace_invitation(&self, id: InvitationId) -> BoxFuture<'_, anyhow::Result<Option<WorkspaceInvitation>>>;
+    fn workspace_invitations(&self, workspace: WorkspaceId) -> BoxFuture<'_, anyhow::Result<Vec<WorkspaceInvitation>>>;
+    fn workspace_invitations_to<'a>(&'a self, email: &'a str) -> BoxFuture<'a, anyhow::Result<Vec<WorkspaceInvitation>>>;
+    fn delete_workspace_invitation(&self, id: InvitationId) -> BoxFuture<'_, anyhow::Result<bool>>;
 }
 
 /// A project as one member sees it.
@@ -40,6 +62,24 @@ pub struct ProjectView {
     pub project: Project,
     pub role: Role,
     pub member_count: i64,
+    /// The workspace it's grouped in, if the viewer is in that workspace too.
+    /// Someone it was shared with directly sees it at the top level.
+    pub workspace: Option<WorkspaceId>,
+}
+
+/// A workspace as one member sees it.
+#[derive(Debug, Clone)]
+pub struct WorkspaceView {
+    pub workspace: Workspace,
+    pub role: Role,
+    pub member_count: i64,
+}
+
+pub struct WorkspaceDetail {
+    pub view: WorkspaceView,
+    pub members: Vec<WorkspaceMember>,
+    /// Only for the owner.
+    pub invitations: Vec<WorkspaceInvitation>,
 }
 
 pub struct ProjectDetail {
@@ -55,6 +95,8 @@ pub struct ProjectChanges {
     pub description: Option<String>,
     pub color: Option<String>,
     pub archived: Option<bool>,
+    /// Some(None) moves it out of its workspace.
+    pub workspace: Option<Option<WorkspaceId>>,
 }
 
 pub struct Projects {
@@ -86,12 +128,7 @@ impl Projects {
         }
         let now = Utc::now();
         let inbox = Project::inbox(actor.user, now);
-        let owner = Membership {
-            project: inbox.id,
-            user: actor.user,
-            role: Role::Owner,
-            joined_at: now,
-        };
+        let owner = Membership::direct(inbox.id, actor.user, Role::Owner, now);
         let id = self.store.ensure_inbox(&inbox, &owner).await?;
         self.inboxes.lock().expect("inbox cache lock").insert(actor.user, id);
         Ok(id)
@@ -132,40 +169,59 @@ impl Projects {
                 .cmp(&a.is_inbox())
                 .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
         });
-        self.views(projects).await
+        self.views(actor.user, projects).await
     }
 
-    pub async fn view(&self, project: Project, role: Role) -> Result<ProjectView> {
-        Ok(self.views(vec![(project, role)]).await?.remove(0))
+    pub async fn view(&self, viewer: UserId, project: Project, role: Role) -> Result<ProjectView> {
+        Ok(self.views(viewer, vec![(project, role)]).await?.remove(0))
     }
 
-    async fn views(&self, projects: Vec<(Project, Role)>) -> Result<Vec<ProjectView>> {
+    async fn views(&self, viewer: UserId, projects: Vec<(Project, Role)>) -> Result<Vec<ProjectView>> {
         let ids: Vec<ProjectId> = projects.iter().map(|(project, _)| project.id).collect();
         let counts = self.store.member_counts(&ids).await?;
+        let mine: Vec<WorkspaceId> = if projects.iter().any(|(project, _)| project.workspace.is_some()) {
+            self.store
+                .workspaces_of(viewer)
+                .await?
+                .into_iter()
+                .map(|(workspace, _)| workspace.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
         Ok(projects
             .into_iter()
             .map(|(project, role)| {
                 let member_count = counts.get(&project.id).copied().unwrap_or(1);
+                let workspace = project.workspace.filter(|id| mine.contains(id));
                 ProjectView {
                     project,
                     role,
                     member_count,
+                    workspace,
                 }
             })
             .collect())
     }
 
-    pub async fn create(&self, actor: &Actor, name: &str, description: &str, color: Option<&str>) -> Result<ProjectView> {
+    pub async fn create(
+        &self,
+        actor: &Actor,
+        name: &str,
+        description: &str,
+        color: Option<&str>,
+        workspace: Option<WorkspaceId>,
+    ) -> Result<ProjectView> {
         actor.require_everywhere(Permission::ProjectsEdit)?;
         let now = Utc::now();
         let color = color.map(Color::parse).transpose()?.unwrap_or(Color::Blue);
-        let project = Project::create(actor.user, name, description, color, now)?;
-        let owner = Membership {
-            project: project.id,
-            user: actor.user,
-            role: Role::Owner,
-            joined_at: now,
-        };
+        let mut project = Project::create(actor.user, name, description, color, now)?;
+        if let Some(workspace) = workspace {
+            // Anyone in a workspace can add projects to it.
+            self.workspace_access(actor, workspace).await?;
+            project.move_to(Some(workspace))?;
+        }
+        let owner = Membership::direct(project.id, actor.user, Role::Owner, now);
         self.store.insert(&project, &owner).await?;
         self.feed
             .record(Activity::new(
@@ -177,11 +233,7 @@ impl Projects {
                 now,
             ))
             .await?;
-        Ok(ProjectView {
-            project,
-            role: Role::Owner,
-            member_count: 1,
-        })
+        self.view(actor.user, project, Role::Owner).await
     }
 
     pub async fn detail(&self, actor: &Actor, id: ProjectId) -> Result<ProjectDetail> {
@@ -192,13 +244,10 @@ impl Projects {
         } else {
             Vec::new()
         };
-        let member_count = i64::try_from(members.len()).unwrap_or(i64::MAX);
+        let mut view = self.view(actor.user, project, role).await?;
+        view.member_count = i64::try_from(members.len()).unwrap_or(i64::MAX);
         Ok(ProjectDetail {
-            view: ProjectView {
-                project,
-                role,
-                member_count,
-            },
+            view,
             members,
             invitations,
         })
@@ -225,6 +274,13 @@ impl Projects {
         if let Some(color) = &changes.color {
             project.color = Color::parse(color)?;
         }
+        if let Some(workspace) = changes.workspace.filter(|workspace| *workspace != project.workspace) {
+            if let Some(id) = workspace {
+                // You can only put a project in a workspace you're in.
+                self.workspace_access(actor, id).await?;
+            }
+            project.move_to(workspace)?;
+        }
         if let Some(archived) = changes.archived.filter(|archived| *archived != project.archived_at.is_some()) {
             project.set_archived(archived, now)?;
             log.push(if archived {
@@ -237,7 +293,7 @@ impl Projects {
         for (kind, summary) in log {
             self.feed.record(Activity::new(id, None, actor.user, kind, summary, now)).await?;
         }
-        self.view(project, role).await
+        self.view(actor.user, project, role).await
     }
 
     pub async fn delete(&self, actor: &Actor, id: ProjectId) -> Result<()> {
@@ -281,7 +337,7 @@ impl Projects {
                 actor.display_name, actor.email, project.name
             ))
             .text("Sign in with this email address to accept. If you don't have an account yet, signing up with it works too.")
-            .button("View the invitation", format!("{}/invitations", self.app_url))
+            .button("View the invitation", format!("{}/", self.app_url))
             .note("If you don't know them, you can ignore this email.")
             .message(
                 invitation.email.clone(),
@@ -359,12 +415,7 @@ impl Projects {
         actor.require_everywhere(Permission::ProjectsEdit)?;
         let invitation = self.invitation_for(actor, id).await?;
         let now = Utc::now();
-        let membership = Membership {
-            project: invitation.project,
-            user: actor.user,
-            role: Role::Member,
-            joined_at: now,
-        };
+        let membership = Membership::direct(invitation.project, actor.user, Role::Member, now);
         if self.store.add_member(&membership).await? {
             self.feed
                 .record(Activity::new(
@@ -379,7 +430,7 @@ impl Projects {
         }
         self.store.delete_invitation(id).await?;
         let (project, role) = self.access(actor, invitation.project, Permission::ProjectsRead).await?;
-        self.view(project, role).await
+        self.view(actor.user, project, role).await
     }
 
     pub async fn decline(&self, actor: &Actor, id: InvitationId) -> Result<()> {
@@ -405,5 +456,213 @@ impl Projects {
     /// Everyone in the project, for notifications and assignment checks.
     pub async fn members(&self, project: ProjectId) -> Result<Vec<Membership>> {
         Ok(self.store.members(project).await?)
+    }
+
+    /* ---------- Workspaces ---------- */
+
+    /// The workspace and the actor's role in it, if they're in it.
+    async fn workspace_access(&self, actor: &Actor, id: WorkspaceId) -> Result<(Workspace, Role)> {
+        let role = self
+            .store
+            .workspace_role(id, actor.user)
+            .await?
+            .ok_or(Error::NotFound("workspace"))?;
+        let workspace = self.store.workspace(id).await?.ok_or(Error::NotFound("workspace"))?;
+        Ok((workspace, role))
+    }
+
+    async fn owned_workspace(&self, actor: &Actor, id: WorkspaceId, what: &str) -> Result<Workspace> {
+        actor.require_everywhere(Permission::ProjectsEdit)?;
+        let (workspace, role) = self.workspace_access(actor, id).await?;
+        if role != Role::Owner {
+            return Err(Error::Forbidden(format!("only the workspace's owner can {what}")));
+        }
+        Ok(workspace)
+    }
+
+    async fn workspace_views(&self, workspaces: Vec<(Workspace, Role)>) -> Result<Vec<WorkspaceView>> {
+        let ids: Vec<WorkspaceId> = workspaces.iter().map(|(workspace, _)| workspace.id).collect();
+        let counts = self.store.workspace_member_counts(&ids).await?;
+        Ok(workspaces
+            .into_iter()
+            .map(|(workspace, role)| WorkspaceView {
+                member_count: counts.get(&workspace.id).copied().unwrap_or(1),
+                workspace,
+                role,
+            })
+            .collect())
+    }
+
+    /// The actor's workspaces, by name. A token limited to some projects sees none.
+    pub async fn workspaces(&self, actor: &Actor) -> Result<Vec<WorkspaceView>> {
+        if !actor.may_everywhere(Permission::ProjectsRead) {
+            return Ok(Vec::new());
+        }
+        let mut workspaces = self.store.workspaces_of(actor.user).await?;
+        workspaces.sort_by_key(|(a, _)| a.name.to_lowercase());
+        self.workspace_views(workspaces).await
+    }
+
+    pub async fn create_workspace(&self, actor: &Actor, name: &str) -> Result<WorkspaceView> {
+        actor.require_everywhere(Permission::ProjectsEdit)?;
+        let now = Utc::now();
+        let workspace = Workspace::create(actor.user, name, now)?;
+        let owner = WorkspaceMember {
+            workspace: workspace.id,
+            user: actor.user,
+            role: Role::Owner,
+            joined_at: now,
+        };
+        self.store.insert_workspace(&workspace, &owner).await?;
+        Ok(WorkspaceView {
+            workspace,
+            role: Role::Owner,
+            member_count: 1,
+        })
+    }
+
+    pub async fn workspace_detail(&self, actor: &Actor, id: WorkspaceId) -> Result<WorkspaceDetail> {
+        actor.require_everywhere(Permission::ProjectsRead)?;
+        let (workspace, role) = self.workspace_access(actor, id).await?;
+        let members = self.store.workspace_members(id).await?;
+        let invitations = if role == Role::Owner {
+            self.store.workspace_invitations(id).await?
+        } else {
+            Vec::new()
+        };
+        Ok(WorkspaceDetail {
+            view: WorkspaceView {
+                member_count: i64::try_from(members.len()).unwrap_or(i64::MAX),
+                workspace,
+                role,
+            },
+            members,
+            invitations,
+        })
+    }
+
+    pub async fn rename_workspace(&self, actor: &Actor, id: WorkspaceId, name: &str) -> Result<WorkspaceView> {
+        let mut workspace = self.owned_workspace(actor, id, "rename it").await?;
+        workspace.rename(name)?;
+        self.store.save_workspace(&workspace, Utc::now()).await?;
+        Ok(self.workspace_views(vec![(workspace, Role::Owner)]).await?.remove(0))
+    }
+
+    /// Deletes the workspace. Its projects aren't deleted: they move back to the top level.
+    pub async fn delete_workspace(&self, actor: &Actor, id: WorkspaceId) -> Result<()> {
+        self.owned_workspace(actor, id, "delete it").await?;
+        Ok(self.store.delete_workspace(id).await?)
+    }
+
+    /// The projects grouped in a workspace, for cleaning up after someone leaves it.
+    pub async fn workspace_projects(&self, id: WorkspaceId) -> Result<Vec<ProjectId>> {
+        Ok(self.store.workspace_projects(id).await?)
+    }
+
+    pub async fn invite_to_workspace(&self, actor: &Actor, id: WorkspaceId, email: &str) -> Result<WorkspaceInvitation> {
+        let workspace = self.owned_workspace(actor, id, "invite people").await?;
+        let invitation = WorkspaceInvitation::new(id, email, actor.user, Utc::now())?;
+        let members = self.store.workspace_members(id).await?;
+        let people = self.people.many(members.iter().map(|member| member.user)).await?;
+        if people.values().any(|person| invitation.is_for(&person.email)) {
+            return Err(invalid(format!("{} is already in this workspace", invitation.email)));
+        }
+        if !self.store.insert_workspace_invitation(&invitation).await? {
+            return Err(invalid(format!("{} is already invited", invitation.email)));
+        }
+        let message = kit::mail::Template::new(format!("{} invited you to {}", actor.display_name, workspace.name))
+            .text(format!(
+                "{} ({}) invited you to the workspace “{}” on Overbuilt Tasks, with every project in it.",
+                actor.display_name, actor.email, workspace.name
+            ))
+            .text("Sign in with this email address to accept. If you don't have an account yet, signing up with it works too.")
+            .button("View the invitation", format!("{}/", self.app_url))
+            .note("If you don't know them, you can ignore this email.")
+            .message(
+                invitation.email.clone(),
+                format!("{} invited you to “{}” on Overbuilt Tasks", actor.display_name, workspace.name),
+            );
+        if let Err(error) = self.mailer.send(message).await {
+            tracing::warn!(%error, "couldn't email a workspace invitation");
+        }
+        Ok(invitation)
+    }
+
+    pub async fn cancel_workspace_invitation(&self, actor: &Actor, workspace: WorkspaceId, invitation: InvitationId) -> Result<()> {
+        self.owned_workspace(actor, workspace, "cancel invitations").await?;
+        match self.store.workspace_invitation(invitation).await? {
+            Some(found) if found.workspace == workspace => {
+                self.store.delete_workspace_invitation(invitation).await?;
+                Ok(())
+            }
+            _ => Err(Error::NotFound("invitation")),
+        }
+    }
+
+    /// Removes a member (the owner can), or leaves (anyone but the owner can).
+    pub async fn remove_workspace_member(&self, actor: &Actor, workspace: WorkspaceId, user: UserId) -> Result<()> {
+        actor.require_everywhere(Permission::ProjectsEdit)?;
+        let (_, role) = self.workspace_access(actor, workspace).await?;
+        let leaving = user == actor.user;
+        if leaving && role == Role::Owner {
+            return Err(invalid("the owner can't leave; delete the workspace instead"));
+        }
+        if !leaving && role != Role::Owner {
+            return Err(Error::Forbidden("only the workspace's owner can remove members".into()));
+        }
+        if !self.store.remove_workspace_member(workspace, user).await? {
+            return Err(Error::NotFound("member"));
+        }
+        Ok(())
+    }
+
+    /// Whether someone can still reach a project, directly or through a workspace.
+    pub async fn is_member(&self, project: ProjectId, user: UserId) -> Result<bool> {
+        Ok(self.store.role(project, user).await?.is_some())
+    }
+
+    /// Workspace invitations to the actor's address, once it's verified.
+    pub async fn workspace_invitations_for(&self, actor: &Actor) -> Result<Vec<(WorkspaceInvitation, Workspace)>> {
+        actor.require_everywhere(Permission::ProjectsRead)?;
+        if !actor.email_verified {
+            return Ok(Vec::new());
+        }
+        let mut found = Vec::new();
+        for invitation in self.store.workspace_invitations_to(&actor.email.to_lowercase()).await? {
+            if let Some(workspace) = self.store.workspace(invitation.workspace).await? {
+                found.push((invitation, workspace));
+            }
+        }
+        Ok(found)
+    }
+
+    pub async fn accept_workspace_invitation(&self, actor: &Actor, id: InvitationId) -> Result<WorkspaceView> {
+        actor.require_everywhere(Permission::ProjectsEdit)?;
+        let invitation = self.workspace_invitation_for(actor, id).await?;
+        let member = WorkspaceMember {
+            workspace: invitation.workspace,
+            user: actor.user,
+            role: Role::Member,
+            joined_at: Utc::now(),
+        };
+        self.store.add_workspace_member(&member).await?;
+        self.store.delete_workspace_invitation(id).await?;
+        let (workspace, role) = self.workspace_access(actor, invitation.workspace).await?;
+        Ok(self.workspace_views(vec![(workspace, role)]).await?.remove(0))
+    }
+
+    pub async fn decline_workspace_invitation(&self, actor: &Actor, id: InvitationId) -> Result<()> {
+        actor.require_everywhere(Permission::ProjectsEdit)?;
+        self.workspace_invitation_for(actor, id).await?;
+        self.store.delete_workspace_invitation(id).await?;
+        Ok(())
+    }
+
+    async fn workspace_invitation_for(&self, actor: &Actor, id: InvitationId) -> Result<WorkspaceInvitation> {
+        self.store
+            .workspace_invitation(id)
+            .await?
+            .filter(|invitation| actor.email_verified && invitation.is_for(&actor.email))
+            .ok_or(Error::NotFound("invitation"))
     }
 }

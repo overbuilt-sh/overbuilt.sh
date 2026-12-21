@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 
-use crate::kernel::{InvitationId, ProjectId, Result, UserId, invalid};
+use crate::kernel::{InvitationId, ProjectId, Result, UserId, WorkspaceId, invalid};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Color {
@@ -87,6 +87,8 @@ pub struct Project {
     pub owner: UserId,
     /// Set when this is someone's private inbox.
     pub inbox_of: Option<UserId>,
+    /// The workspace it's grouped in. Its members can see and work in it.
+    pub workspace: Option<WorkspaceId>,
     pub archived_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
@@ -103,6 +105,7 @@ impl Project {
             color,
             owner,
             inbox_of: None,
+            workspace: None,
             archived_at: None,
             created_at: now,
         })
@@ -116,6 +119,7 @@ impl Project {
             color: Color::Gray,
             owner,
             inbox_of: Some(owner),
+            workspace: None,
             archived_at: None,
             created_at: now,
         }
@@ -142,6 +146,13 @@ impl Project {
         Ok(())
     }
 
+    /// Groups the project in a workspace, or (None) moves it back to the top level.
+    pub fn move_to(&mut self, workspace: Option<WorkspaceId>) -> Result<()> {
+        self.not_inbox("put in a workspace")?;
+        self.workspace = workspace;
+        Ok(())
+    }
+
     /// The inbox is private and permanent.
     pub fn not_inbox(&self, what: &str) -> Result<()> {
         if self.is_inbox() {
@@ -152,12 +163,7 @@ impl Project {
     }
 
     fn valid_name(raw: &str) -> Result<String> {
-        let name = raw.trim();
-        match name.chars().count() {
-            0 => Err(invalid("a project needs a name")),
-            n if n > Self::NAME_MAX_CHARS => Err(invalid(format!("a project name is at most {} characters", Self::NAME_MAX_CHARS))),
-            _ => Ok(name.to_owned()),
-        }
+        valid_name(raw, "project", Self::NAME_MAX_CHARS)
     }
 
     fn valid_description(raw: &str) -> Result<String> {
@@ -172,12 +178,95 @@ impl Project {
     }
 }
 
+fn valid_name(raw: &str, what: &str, max: usize) -> Result<String> {
+    let name = raw.trim();
+    match name.chars().count() {
+        0 => Err(invalid(format!("a {what} needs a name"))),
+        n if n > max => Err(invalid(format!("a {what} name is at most {max} characters"))),
+        _ => Ok(name.to_owned()),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Membership {
     pub project: ProjectId,
     pub user: UserId,
     pub role: Role,
     pub joined_at: DateTime<Utc>,
+    /// They're in the project because they're in its workspace, not invited to it.
+    pub via_workspace: bool,
+}
+
+impl Membership {
+    pub fn direct(project: ProjectId, user: UserId, role: Role, joined_at: DateTime<Utc>) -> Self {
+        Self {
+            project,
+            user,
+            role,
+            joined_at,
+            via_workspace: false,
+        }
+    }
+}
+
+/// A named group of projects. Sharing it shares every project inside.
+#[derive(Debug, Clone)]
+pub struct Workspace {
+    pub id: WorkspaceId,
+    pub name: String,
+    pub owner: UserId,
+    pub created_at: DateTime<Utc>,
+}
+
+impl Workspace {
+    pub const NAME_MAX_CHARS: usize = 80;
+
+    pub fn create(owner: UserId, name: &str, now: DateTime<Utc>) -> Result<Self> {
+        Ok(Self {
+            id: WorkspaceId::generate(),
+            name: valid_name(name, "workspace", Self::NAME_MAX_CHARS)?,
+            owner,
+            created_at: now,
+        })
+    }
+
+    pub fn rename(&mut self, name: &str) -> Result<()> {
+        self.name = valid_name(name, "workspace", Self::NAME_MAX_CHARS)?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct WorkspaceMember {
+    pub workspace: WorkspaceId,
+    pub user: UserId,
+    pub role: Role,
+    pub joined_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorkspaceInvitation {
+    pub id: InvitationId,
+    pub workspace: WorkspaceId,
+    pub email: String,
+    pub invited_by: UserId,
+    pub created_at: DateTime<Utc>,
+}
+
+impl WorkspaceInvitation {
+    pub fn new(workspace: WorkspaceId, email: &str, invited_by: UserId, now: DateTime<Utc>) -> Result<Self> {
+        Ok(Self {
+            id: InvitationId::generate(),
+            workspace,
+            email: normalize_email(email)?,
+            invited_by,
+            created_at: now,
+        })
+    }
+
+    pub fn is_for(&self, email: &str) -> bool {
+        normalize_email(email).is_ok_and(|email| email == self.email)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -251,6 +340,19 @@ mod tests {
         assert_eq!(project.archived_at, Some(now));
         project.set_archived(false, now).unwrap();
         assert_eq!(project.archived_at, None);
+    }
+
+    #[test]
+    fn workspaces_need_a_name_and_the_inbox_stays_out() {
+        let now = Utc::now();
+        assert!(Workspace::create(UserId::generate(), " ", now).is_err());
+        let workspace = Workspace::create(UserId::generate(), " Acme ", now).unwrap();
+        assert_eq!(workspace.name, "Acme");
+        let mut inbox = Project::inbox(UserId::generate(), now);
+        assert!(inbox.move_to(Some(workspace.id)).is_err());
+        let mut project = Project::create(UserId::generate(), "Launch", "", Color::Blue, now).unwrap();
+        project.move_to(Some(workspace.id)).unwrap();
+        assert_eq!(project.workspace, Some(workspace.id));
     }
 
     #[test]

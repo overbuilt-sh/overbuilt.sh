@@ -243,7 +243,7 @@ impl Tasks {
             })
             .await?;
         let (project, role) = self.projects.access(actor, task.project, Permission::TasksRead).await?;
-        let project = self.projects.view(project, role).await?;
+        let project = self.projects.view(actor.user, project, role).await?;
         Ok(TaskDetail { view, subtasks, project })
     }
 

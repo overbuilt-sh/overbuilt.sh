@@ -1,7 +1,7 @@
 import { errorMessage, useMutation, useQuery, type UseMutationOptions } from "@overbuilt/runtime";
 import { toast } from "@overbuilt/ui";
 import { useEffect, useState } from "react";
-import { commentsApi, homeApi, projectsApi, tasksApi } from "../api";
+import { commentsApi, homeApi, projectsApi, tasksApi, workspacesApi } from "../api";
 import { localToday } from "./dates";
 import * as m from "./model";
 
@@ -30,6 +30,20 @@ export function useProjects({ includeArchived = false }: { includeArchived?: boo
     const res = await projectsApi.listProjects(includeArchived ? { includeArchived } : {});
     return (res.projects ?? []).map(m.project);
   });
+}
+
+export function useWorkspaces() {
+  return useQuery(["tasks", "workspaces"], async () => ((await workspacesApi.listWorkspaces({})).workspaces ?? []).map(m.workspace));
+}
+
+export function useWorkspace(id: string | undefined) {
+  return useQuery(["tasks", "workspace", id], async () => m.workspaceDetail(await workspacesApi.getWorkspace({ id: id! })), { enabled: Boolean(id) });
+}
+
+export function useWorkspaceInvitations() {
+  return useQuery(["tasks", "workspace-invitations"], async () =>
+    ((await workspacesApi.listWorkspaceInvitations({})).invitations ?? []).map(m.workspaceInvitation),
+  );
 }
 
 export function useProject(id: string | undefined) {
