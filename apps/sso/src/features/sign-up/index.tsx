@@ -17,7 +17,7 @@ function validate(displayName: string, email: string, password: string): Errors 
   if (!displayName.trim()) errors.displayName = "Tell us what to call you.";
   else if (displayName.trim().length > 80) errors.displayName = "Use at most 80 characters.";
   if (!EMAIL.test(email.trim())) errors.email = "Enter a valid email address.";
-  if (password.length < 10) errors.password = "Use at least 10 characters.";
+  if (password.length < 8) errors.password = "Use at least 8 characters.";
   else if (password.length > 128) errors.password = "Use at most 128 characters.";
   return errors;
 }
@@ -97,7 +97,7 @@ function SignUpPage() {
             }}
           />
         </Field>
-        <Field label="Password" hint={errors.password ? undefined : "At least 10 characters. A short sentence works well."} error={errors.password}>
+        <Field label="Password" hint={errors.password ? undefined : "At least 8 characters. A short sentence works well."} error={errors.password}>
           <PasswordInput autoComplete="new-password" value={password} onChange={(e) => {
               setPassword(e.currentTarget.value);
               setErrors(({ password: _, ...rest }) => rest);
