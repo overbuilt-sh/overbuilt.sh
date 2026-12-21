@@ -11,4 +11,5 @@ export * from "./components/toast";
 export * from "./components/tabs";
 export * from "./components/inputs";
 export * from "./components/popover";
+export * from "./components/resize";
 export * from "./media";

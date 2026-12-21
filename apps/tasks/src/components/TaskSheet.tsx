@@ -1,6 +1,7 @@
 import { setSearchParams, useSearchParams } from "@overbuilt/runtime";
-import { Sheet, cx, useMediaQuery } from "@overbuilt/ui";
-import type { ReactNode } from "react";
+import { ResizeHandle, Sheet, cx, useMediaQuery } from "@overbuilt/ui";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { LIST_MIN, PANE_MIN, loadPaneWidth, savePaneWidth } from "./paneWidth";
 import { TaskDetail } from "./TaskDetail";
 import { useTaskHref } from "./TaskList";
 
@@ -10,7 +11,8 @@ const SIDE_BY_SIDE = "(min-width: 1100px)";
 /**
  * A list page's body: the list scrolls on its own, and the task named by
  * ?task= opens beside it (or, on narrow screens, in a panel over it), so
- * opening a task never loses your place.
+ * opening a task never loses your place. The pane's left edge drags to resize
+ * it, and the width is remembered.
  */
 export function TaskListBody({ children, top, className }: { children: ReactNode; /** Pinned above the list, such as quick add. */ top?: ReactNode; className?: string }) {
   const query = useSearchParams();
@@ -19,14 +21,31 @@ export function TaskListBody({ children, top, className }: { children: ReactNode
   const wide = useMediaQuery(SIDE_BY_SIDE);
   const close = () => setSearchParams({ task: null }, { replace: true });
   const beside = wide && Boolean(taskId);
+  const split = useRef<HTMLDivElement>(null);
+  const pane = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(loadPaneWidth);
+  const resize = (next: number | null) => {
+    setWidth(next);
+    savePaneWidth(next);
+  };
+  const style = width === null ? undefined : ({ "--tk-pane-width": `${width}px` } as CSSProperties);
   return (
-    <div className="tk-split" data-open={beside || undefined}>
+    <div className="tk-split" data-open={beside || undefined} ref={split} style={style}>
       <div className="tk-list-col">
         {top}
         <div className={cx("tk-list-scroll", className)}>{children}</div>
       </div>
       {beside && taskId ? (
-        <aside className="tk-pane" aria-label="Task">
+        <aside className="tk-pane" aria-label="Task" id="tk-pane" ref={pane}>
+          <ResizeHandle
+            label="Resize task panel"
+            controls="tk-pane"
+            size={() => pane.current?.offsetWidth ?? PANE_MIN}
+            min={PANE_MIN}
+            max={() => (split.current?.offsetWidth ?? 0) - LIST_MIN}
+            onResize={resize}
+            onReset={() => resize(null)}
+          />
           <TaskDetail key={taskId} taskId={taskId} variant="pane" onClose={close} hrefFor={href} />
         </aside>
       ) : null}
