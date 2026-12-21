@@ -169,10 +169,9 @@
   }
 }
 
-/* Projects in a workspace line up under its name. */
+/* Projects in a workspace sit flush with it, beneath its row. */
 .proj-side-list.proj-ws-projects {
   margin-top: 1px;
-  padding-left: 1.25rem;
 }
 
 .proj-side-loading {
