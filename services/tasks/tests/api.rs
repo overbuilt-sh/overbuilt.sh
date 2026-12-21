@@ -19,12 +19,20 @@ struct World {
 
 impl World {
     async fn new() -> Self {
+        Self::with(&[]).await
+    }
+
+    /// With extra settings for the tasks service.
+    async fn with(settings: &[(&str, String)]) -> Self {
         let identity = TestApp::spawn::<Identity>().await;
         let identity_url = identity.base_url.clone();
         let tasks = TestApp::spawn_with::<Tasks>(|config| {
-            config
+            let config = config
                 .with_setting("IDENTITY_URL", identity_url)
-                .with_setting("REMINDER_INTERVAL_MS", "100")
+                .with_setting("REMINDER_INTERVAL_MS", "100");
+            settings
+                .iter()
+                .fold(config, |config, (name, value)| config.with_setting(name, value.clone()))
         })
         .await;
         Self { identity, tasks }
@@ -959,6 +967,59 @@ async fn files_are_private_to_people_who_can_see_the_task() {
     .await;
     assert_eq!(pdf["content_type"], "application/pdf");
     assert!(pdf["markdown"].as_str().unwrap().starts_with("[plan.pdf]("));
+}
+
+#[tokio::test]
+async fn unused_files_are_deleted() {
+    // A short grace period and frequent sweeps, in a store of its own.
+    let dir = std::env::temp_dir().join(format!("overbuilt-uploads-{}", uuid()));
+    let world = World::with(&[
+        ("UPLOADS_DIR", dir.display().to_string()),
+        ("UPLOAD_KEEP_UNUSED_MS", "1500".into()),
+        ("UPLOAD_SWEEP_INTERVAL_MS", "100".into()),
+    ])
+    .await;
+    let ada = world.person("Ada").await;
+    let project = ada.project("Launch").await;
+    let new_task = |title: &str| ada.task(json!({ "project_id": project, "title": title, "tags": [], "links": [] }));
+    let (kept, doomed) = (new_task("Mockups").await, new_task("Scrapped").await);
+    let (kept, doomed) = (kept["id"].as_str().unwrap().to_owned(), doomed["id"].as_str().unwrap().to_owned());
+    let upload = |task: String, name: &'static str| {
+        let request = ada.request(Method::POST, &format!("/uploads?task_id={task}&name={name}"));
+        async move {
+            let uploaded: Value = request.body(name.as_bytes().to_vec()).send().await.unwrap().json().await.unwrap();
+            let url = uploaded["url"].as_str().unwrap();
+            let path = url[url.find("/tasks/v1").unwrap() + "/tasks/v1".len()..].to_owned();
+            (uploaded["markdown"].as_str().unwrap().to_owned(), path)
+        }
+    };
+    let (in_notes, in_notes_path) = upload(kept.clone(), "notes.txt").await;
+    let (in_comment, in_comment_path) = upload(kept.clone(), "comment.txt").await;
+    let (_, never_used_path) = upload(kept.clone(), "draft.txt").await;
+    let (undone, undone_path) = upload(kept.clone(), "undone.txt").await;
+    let (on_deleted, _) = upload(doomed.clone(), "deleted.txt").await;
+    let files = || std::fs::read_dir(dir.join("uploads")).map_or(0, Iterator::count);
+    assert_eq!(files(), 5);
+
+    ada.patch(&format!("/tasks/{kept}"), json!({ "notes": format!("{in_notes}\n{undone}") }))
+        .await;
+    ada.post(&format!("/tasks/{kept}/comments"), json!({ "body": in_comment })).await;
+    ada.patch(&format!("/tasks/{doomed}"), json!({ "notes": on_deleted })).await;
+    assert_eq!(ada.status(Method::DELETE, &format!("/tasks/{doomed}"), None).await, 200);
+    // Removed, then put back (an undo) well within the grace period.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    ada.patch(&format!("/tasks/{kept}"), json!({ "notes": in_notes })).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    ada.patch(&format!("/tasks/{kept}"), json!({ "notes": format!("{in_notes}\n{undone}") }))
+        .await;
+
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    for path in [&in_notes_path, &in_comment_path, &undone_path] {
+        assert_eq!(ada.status(Method::GET, path, None).await, 200, "{path}");
+    }
+    assert_eq!(ada.status(Method::GET, &never_used_path, None).await, 404);
+    assert_eq!(files(), 3);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 fn base64_encode(data: &[u8]) -> String {

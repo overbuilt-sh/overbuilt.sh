@@ -130,7 +130,16 @@ impl kit::Service for Tasks {
             None if local => format!("http://localhost:{}", Self::DEFAULT_PORT),
             None => bail!("API_URL (where clients reach the API, e.g. https://api.overbuilt.sh) is required"),
         };
-        let uploads = Arc::new(Uploads::new(objects, Arc::new(PgUploads::new(db.clone())), tasks.clone(), &api_url));
+        let millis = |name: &str| config.setting(name).and_then(|ms| ms.parse().ok()).map(Duration::from_millis);
+        let mut uploads = Uploads::new(objects, Arc::new(PgUploads::new(db.clone())), tasks.clone(), &api_url);
+        if let Some(keep) = millis("UPLOAD_KEEP_UNUSED_MS") {
+            uploads = uploads.keeping_unused_for(keep);
+        }
+        let uploads = Arc::new(uploads);
+        // Files nobody uses any more (removed from notes, on deleted tasks) go
+        // after a day; checked hourly.
+        let sweep_every = millis("UPLOAD_SWEEP_INTERVAL_MS").unwrap_or(Duration::from_secs(60 * 60));
+        tokio::spawn(uploads.clone().run_sweeps(sweep_every));
 
         let interval = config
             .setting("REMINDER_INTERVAL_MS")
