@@ -2,7 +2,6 @@ import { Link, navigate, signInUrl, useLocation, useSession, type NavSection, ty
 import {
   Avatar,
   Button,
-  CheckIcon,
   ChevronsUpDownIcon,
   DropdownMenu,
   DropdownMenuItem,
@@ -10,18 +9,18 @@ import {
   DropdownMenuSeparator,
   LogOutIcon,
   OverbuiltWordmark,
+  SettingsIcon,
   MenuIcon,
   MonitorIcon,
   MoonIcon,
   SunIcon,
-  UserIcon,
   XIcon,
   toast,
   useTheme,
   type ThemePreference,
 } from "@overbuilt/ui";
 import { useEffect, useRef, useState, type CSSProperties, type ComponentType, type ReactNode } from "react";
-import { appHref, overbuiltApps, type AppId } from "./apps";
+import { appHref, type AppId } from "./apps";
 import { Logo } from "./Logo";
 import "./shell.css";
 
@@ -37,7 +36,7 @@ import "./shell.css";
  */
 
 export interface ShellOptions {
-  /** Which app this is, for the switcher and cross-app links. */
+  /** Which app this is, for cross-app links. */
   app: AppId;
   /** The app's short name, shown beside the logo: "Accounts". */
   name: string;
@@ -194,7 +193,7 @@ function Sidebar({ app, name, nav, slots, inDrawer = false }: { app: AppId; name
   return (
     <div className="shell-sidebar-inner">
       <div className="shell-sidebar-head">
-        <AppSwitcher app={app} name={name} />
+        <Brand name={name} />
         {/* The drawer's close button sits where header actions would; the topbar already shows them on mobile. */}
         {inDrawer ? null : <SlotList slot={slots.header} className="shell-header-slot" />}
       </div>
@@ -235,39 +234,15 @@ function NavSections({ label, sections }: { label: string; sections: NavSection[
   );
 }
 
-/** The brand, which opens a menu of every Overbuilt app. */
-function AppSwitcher({ app, name }: { app: AppId; name: string }) {
-  const apps = overbuiltApps();
+/** The brand: the logo and app name, linking to the app's home. */
+function Brand({ name }: { name: string }) {
   return (
-    <DropdownMenu
-      label="Overbuilt apps"
-      className="shell-switcher"
-      trigger={
-        <button type="button" className="shell-switcher-trigger" aria-label={`Overbuilt ${name}. Switch app`}>
-          <Logo />
-          <span className="shell-switcher-text">
-            Overbuilt <span className="shell-brand-sub">{name}</span>
-          </span>
-          <ChevronsUpDownIcon />
-        </button>
-      }
-    >
-      <DropdownMenuLabel>Overbuilt apps</DropdownMenuLabel>
-      {apps.map((a) => (
-        <DropdownMenuItem
-          key={a.id}
-          icon={<a.icon />}
-          href={a.id === app ? "/" : `${a.url}/`}
-          onSelect={a.id === app ? () => navigate("/") : undefined}
-          shortcut={a.id === app ? <CheckIcon aria-label="Current app" /> : undefined}
-        >
-          <span className="shell-switcher-item">
-            <strong>{a.name}</strong>
-            <span>{a.description}</span>
-          </span>
-        </DropdownMenuItem>
-      ))}
-    </DropdownMenu>
+    <Link to="/" className="shell-brand shell-sidebar-brand" aria-label={`Overbuilt ${name} home`}>
+      <Logo />
+      <span className="shell-brand-text">
+        Overbuilt <span className="shell-brand-sub">{name}</span>
+      </span>
+    </Link>
   );
 }
 
@@ -322,8 +297,9 @@ function UserMenu({ app, compact = false }: { app: AppId; compact?: boolean }) {
         <span>{user.email}</span>
       </DropdownMenuLabel>
       <DropdownMenuSeparator />
-      <DropdownMenuItem icon={<UserIcon />} href={profile} onSelect={app === "sso" ? () => navigate(profile) : undefined}>
-        Profile
+      {/* Account settings live in the SSO app; from any other app this opens it. */}
+      <DropdownMenuItem icon={<SettingsIcon />} href={profile} onSelect={app === "sso" ? () => navigate(profile) : undefined}>
+        Account settings
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuLabel>Theme</DropdownMenuLabel>

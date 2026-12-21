@@ -84,7 +84,7 @@ function HomePage() {
             <Link to="/inbox" className="ob-button" data-variant="outline" data-size="sm">
               Open your inbox
             </Link>
-            <Link to="/upcoming" className="ob-button" data-variant="ghost" data-size="sm">
+            <Link to="/upcoming" className="ob-button" data-variant="outline" data-size="sm">
               See what's coming up
             </Link>
           </div>
@@ -172,7 +172,7 @@ function InvitationCard({ invitation }: { invitation: Invitation }) {
         <p className="tk-quiet">{formatRelative(invitation.createdAt)}</p>
       </div>
       <div className="home-invite-actions">
-        <Button variant="ghost" size="sm" onClick={() => decline.mutate()} loading={decline.isPending} disabled={accept.isPending}>
+        <Button variant="outline" size="sm" onClick={() => decline.mutate()} loading={decline.isPending} disabled={accept.isPending}>
           Decline
         </Button>
         <Button size="sm" onClick={() => accept.mutate()} loading={accept.isPending} disabled={decline.isPending}>

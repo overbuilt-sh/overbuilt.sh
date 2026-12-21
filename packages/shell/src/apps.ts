@@ -3,8 +3,8 @@ import { CheckSquareIcon, UserIcon } from "@overbuilt/ui";
 import type { ComponentType } from "react";
 
 /*
- * Every Overbuilt app, for the app switcher and for links between apps (the
- * user menu's Profile goes to the SSO app from anywhere). Each origin comes from
+ * Every Overbuilt app, for links between apps (the user menu's Account
+ * settings goes to the SSO app from anywhere). Each origin comes from
  * a VITE_* variable in production builds; development uses the local ports.
  */
 

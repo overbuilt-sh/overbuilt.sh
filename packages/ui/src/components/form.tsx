@@ -1,17 +1,22 @@
 import {
+  Children,
   createContext,
+  isValidElement,
   useContext,
+  useEffect,
   useId,
+  useRef,
   useState,
+  type HTMLAttributes,
   type InputHTMLAttributes,
+  type KeyboardEvent,
   type LabelHTMLAttributes,
   type ReactNode,
   type Ref,
-  type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
 import { cx } from "../cx";
-import { AlertCircleIcon, ChevronDownIcon, EyeIcon, EyeOffIcon } from "../icons";
+import { AlertCircleIcon, CheckIcon, ChevronDownIcon, EyeIcon, EyeOffIcon } from "../icons";
 
 /*
  * Field wires a label, hint and error to the control inside it: the control
@@ -157,31 +162,243 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
-export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
-  options?: SelectOption[];
-  placeholder?: string;
-  ref?: Ref<HTMLSelectElement>;
+/** What onChange receives: shaped like a change event, so `e.currentTarget.value` works. */
+export interface SelectChangeEvent {
+  currentTarget: { value: string };
+  target: { value: string };
 }
 
-/** A styled native select, so keyboard and screen-reader behavior come from the platform. */
-export function Select({ className, options, placeholder, children, ...rest }: SelectProps) {
+export interface SelectProps extends Omit<HTMLAttributes<HTMLButtonElement>, "onChange" | "defaultValue" | "children"> {
+  value?: string;
+  defaultValue?: string;
+  onChange?: (e: SelectChangeEvent) => void;
+  options?: SelectOption[];
+  /** Shown when nothing is chosen. */
+  placeholder?: string;
+  /** <option> elements, as with a native select. */
+  children?: ReactNode;
+  name?: string;
+  disabled?: boolean;
+  required?: boolean;
+  ref?: Ref<HTMLButtonElement>;
+}
+
+/** <option> children (in fragments and arrays too) as options. */
+function optionsFrom(children: ReactNode): SelectOption[] {
+  const found: SelectOption[] = [];
+  Children.forEach(children, (child) => {
+    if (!isValidElement(child)) return;
+    const props = child.props as { value?: unknown; children?: ReactNode; disabled?: boolean };
+    if (child.type === "option") {
+      const label = Children.toArray(props.children).join("");
+      found.push({ value: String(props.value ?? label), label, disabled: props.disabled });
+    } else if (props.children) {
+      found.push(...optionsFrom(props.children));
+    }
+  });
+  return found;
+}
+
+/*
+ * A select drawn by us, not the platform: a button (role="combobox") opening a
+ * listbox, per the WAI-ARIA APG "select-only combobox". Focus stays on the
+ * button; arrows, Home/End and typing move the highlight; Enter or Space
+ * chooses; Escape closes.
+ */
+export function Select({
+  className,
+  options,
+  placeholder,
+  children,
+  value: controlled,
+  defaultValue,
+  onChange,
+  name,
+  ref,
+  onKeyDown,
+  onClick,
+  onBlur,
+  ...rest
+}: SelectProps) {
   const control = useFieldControl(rest);
+  const all = [...(options ?? []), ...optionsFrom(children)];
+  const [uncontrolled, setUncontrolled] = useState(defaultValue ?? "");
+  const value = controlled ?? uncontrolled;
+  const selected = all.find((o) => o.value === value);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [above, setAbove] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const typed = useRef({ text: "", at: 0 });
+  const listId = useId();
+  const optionId = (i: number) => `${listId}-${i}`;
+
+  const enabled = (i: number) => i >= 0 && i < all.length && !all[i]!.disabled;
+  const step = (from: number, dir: 1 | -1) => {
+    for (let i = from + dir; i >= 0 && i < all.length; i += dir) if (enabled(i)) return i;
+    return from;
+  };
+  const first = () => step(-1, 1);
+  const last = () => step(all.length, -1);
+
+  const show = (at?: number) => {
+    if (control.disabled) return;
+    const current = all.findIndex((o) => o.value === value);
+    setActive(at ?? (enabled(current) ? current : first()));
+    // Open upward when there isn't room below.
+    const rect = wrapRef.current?.getBoundingClientRect();
+    if (rect) setAbove(window.innerHeight - rect.bottom < Math.min(all.length * 34 + 16, 280) && rect.top > window.innerHeight - rect.bottom);
+    setOpen(true);
+  };
+  const choose = (i: number) => {
+    if (!enabled(i)) return;
+    const next = all[i]!.value;
+    setOpen(false);
+    if (next === value) return;
+    if (controlled === undefined) setUncontrolled(next);
+    onChange?.({ currentTarget: { value: next }, target: { value: next } });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (open && active >= 0) listRef.current?.querySelector(`#${CSS.escape(optionId(active))}`)?.scrollIntoView({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, active]);
+
+  const typeAhead = (key: string) => {
+    const now = Date.now();
+    typed.current = { text: (now - typed.current.at > 700 ? "" : typed.current.text) + key.toLowerCase(), at: now };
+    const text = typed.current.text;
+    const start = open ? active : all.findIndex((o) => o.value === value);
+    const order = [...all.keys()].map((k) => (k + start + (text.length === 1 ? 1 : 0)) % all.length);
+    const hit = order.find((i) => enabled(i) && all[i]!.label.toLowerCase().startsWith(text));
+    if (hit === undefined) return;
+    if (open) setActive(hit);
+    else choose(hit);
+  };
+
+  const keyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    onKeyDown?.(e);
+    if (e.defaultPrevented) return;
+    const handled = () => e.preventDefault();
+    if (!open) {
+      if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
+        handled();
+        show();
+      } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        typeAhead(e.key);
+      }
+      return;
+    }
+    switch (e.key) {
+      case "ArrowDown":
+        handled();
+        setActive((a) => (e.altKey ? a : step(a, 1)));
+        break;
+      case "ArrowUp":
+        handled();
+        if (e.altKey) choose(active);
+        else setActive((a) => step(a, -1));
+        break;
+      case "Home":
+      case "PageUp":
+        handled();
+        setActive(first());
+        break;
+      case "End":
+      case "PageDown":
+        handled();
+        setActive(last());
+        break;
+      case "Enter":
+      case " ":
+        handled();
+        if (e.key === " " && Date.now() - typed.current.at < 700) typeAhead(" ");
+        else choose(active);
+        break;
+      case "Escape":
+        handled();
+        setOpen(false);
+        break;
+      case "Tab":
+        choose(active);
+        break;
+      default:
+        if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) typeAhead(e.key);
+    }
+  };
+
   return (
-    <div className="ob-select-wrap">
-      <select className={cx("ob-select", className)} {...rest} {...control}>
-        {placeholder !== undefined ? (
-          <option value="" disabled>
-            {placeholder}
-          </option>
-        ) : null}
-        {options?.map((o) => (
-          <option key={o.value} value={o.value} disabled={o.disabled}>
-            {o.label}
-          </option>
-        ))}
-        {children}
-      </select>
+    <div className="ob-select-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
+        aria-required={control.required}
+        className={cx("ob-select", className)}
+        data-placeholder={selected ? undefined : true}
+        ref={ref}
+        {...rest}
+        id={control.id}
+        aria-describedby={control["aria-describedby"]}
+        aria-invalid={control["aria-invalid"]}
+        disabled={control.disabled}
+        onClick={(e) => {
+          onClick?.(e);
+          if (!e.defaultPrevented) (open ? setOpen(false) : show());
+        }}
+        onKeyDown={keyDown}
+        onBlur={(e) => {
+          onBlur?.(e);
+          if (!wrapRef.current?.contains(e.relatedTarget as Node | null)) setOpen(false);
+        }}
+      >
+        <span className="ob-select-value">{selected?.label ?? placeholder ?? "\u00a0"}</span>
+      </button>
       <ChevronDownIcon />
+      {name !== undefined ? <input type="hidden" name={name} value={value} /> : null}
+      <ul
+        ref={listRef}
+        id={listId}
+        role="listbox"
+        aria-labelledby={control.id}
+        className="ob-menu ob-listbox"
+        data-align="start"
+        data-side={above ? "top" : "bottom"}
+        hidden={!open}
+        tabIndex={-1}
+      >
+        {all.map((o, i) => (
+          <li
+            key={`${o.value}:${i}`}
+            id={optionId(i)}
+            role="option"
+            aria-selected={o.value === value}
+            aria-disabled={o.disabled || undefined}
+            className="ob-menu-item ob-listbox-option"
+            data-highlighted={i === active || undefined}
+            onPointerMove={() => enabled(i) && active !== i && setActive(i)}
+            // Keep focus on the button.
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => choose(i)}
+          >
+            <span className="ob-listbox-label">{o.label}</span>
+            {o.value === value ? <CheckIcon /> : null}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
