@@ -853,6 +853,89 @@ async fn mcp_tools_work_as_the_token_allows() {
     assert_eq!(bad["error"]["code"], -32602);
 }
 
+/// Calls an MCP tool as the token's owner, expecting it to succeed.
+async fn mcp_tool(world: &World, token: &str, name: &str, arguments: Value) -> Value {
+    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
+    let answer: Value = mcp(world, Some(token), message).await.json().await.unwrap();
+    assert_eq!(answer["result"]["isError"], false, "{name}: {answer}");
+    answer["result"]["structuredContent"].clone()
+}
+
+#[tokio::test]
+async fn mcp_does_what_the_app_does_with_projects_comments_and_notifications() {
+    let world = World::new().await;
+    let (ada, bob) = (world.person("Ada").await, world.person("Bob").await);
+    let everything = json!([{ "permissions": [
+        "tasks.projects.read", "tasks.projects.edit", "tasks.tasks.read", "tasks.tasks.edit", "tasks.comments.read", "tasks.comments.edit"
+    ], "resources": ["*"] }]);
+    let (ada_token, bob_token) = (ada.token(everything.clone()).await, bob.token(everything).await);
+    let (a, b) = (
+        |name, arguments| mcp_tool(&world, &ada_token, name, arguments),
+        |name, arguments| mcp_tool(&world, &bob_token, name, arguments),
+    );
+
+    // Projects: create, edit, invite; Bob sees and accepts the invitation.
+    let project = a("create_project", json!({ "name": "Launch" })).await;
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    let updated = a(
+        "update_project",
+        json!({ "project_id": project_id, "name": "Big launch", "color": "teal" }),
+    )
+    .await;
+    assert_eq!(
+        (updated["name"].as_str(), updated["color"].as_str()),
+        (Some("Big launch"), Some("teal"))
+    );
+    let detail = a("invite_to_project", json!({ "project_id": project_id, "email": bob.email })).await;
+    assert_eq!(array(&detail, "invitations").len(), 1);
+    let invitations = b("list_invitations", json!({})).await;
+    let invitation_id = array(&invitations, "projects")[0]["id"].as_str().unwrap().to_owned();
+    assert!(array(&invitations, "workspaces").is_empty());
+    let joined = b("accept_invitation", json!({ "invitation_id": invitation_id, "kind": "project" })).await;
+    assert_eq!(joined["project"]["id"], project_id);
+
+    // Members carry the ids that assignee_id takes; assigning notifies Bob.
+    let detail = a("get_project", json!({ "project_id": project_id })).await;
+    let bob_id = array(&detail, "members")
+        .iter()
+        .find(|member| member["person"]["display_name"] == "Bob")
+        .unwrap()["person"]["id"]
+        .clone();
+    let task = a(
+        "create_task",
+        json!({ "project_id": project_id, "title": "Write copy", "assignee_id": bob_id }),
+    )
+    .await;
+    let task_id = task["id"].as_str().unwrap().to_owned();
+    let notifications = b("list_notifications", json!({})).await;
+    assert_eq!(notifications["unread"], 1, "{notifications}");
+    let notification_id = array(&notifications, "notifications")[0]["id"].clone();
+    b("mark_notifications_read", json!({ "notification_ids": [notification_id] })).await;
+    assert_eq!(b("list_notifications", json!({})).await["unread"], 0);
+
+    // Comments: add, edit, delete; activity records what happened.
+    let comment = a("add_comment", json!({ "task_id": task_id, "body": "First draft" })).await;
+    let comment_id = comment["id"].as_str().unwrap().to_owned();
+    let edited = a("edit_comment", json!({ "comment_id": comment_id, "body": "**Final** draft" })).await;
+    assert_eq!(edited["body"], "**Final** draft");
+    a("delete_comment", json!({ "comment_id": comment_id })).await;
+    let task_detail = a("get_task", json!({ "task_id": task_id })).await;
+    assert!(array(&task_detail, "comments").is_empty());
+    let activity = a("get_activity", json!({ "task_id": task_id })).await;
+    assert!(!array(&activity, "activity").is_empty());
+    let activity = a("get_activity", json!({ "project_id": project_id })).await;
+    assert!(!array(&activity, "activity").is_empty());
+
+    // Removing Bob; archiving the project.
+    a("remove_project_member", json!({ "project_id": project_id, "user_id": bob_id })).await;
+    assert_eq!(
+        array(&a("get_project", json!({ "project_id": project_id })).await, "members").len(),
+        1
+    );
+    let archived = a("update_project", json!({ "project_id": project_id, "archived": true })).await;
+    assert_eq!(archived["archived"], true, "{archived}");
+}
+
 #[tokio::test]
 async fn mcp_manages_workspaces_and_their_members() {
     let world = World::new().await;

@@ -21,13 +21,17 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::App;
-use crate::contexts::comments::comment_dto;
+use crate::contexts::comments::{activity_dtos, comment_dto, comment_dtos};
+use crate::contexts::home::notification_list;
 use crate::contexts::projects::application::ProjectChanges;
-use crate::contexts::projects::{delete_workspace, project_dtos, remove_workspace_member, workspace_detail_dto, workspace_dto};
+use crate::contexts::projects::{
+    delete_workspace, invitation_dtos, named, project_detail_dto, project_dtos, remove_project_member, remove_workspace_member,
+    workspace_detail_dto, workspace_dto, workspace_invitation_dtos,
+};
 use crate::contexts::tasks::application::{Link, TaskChanges};
 use crate::contexts::tasks::{ListFilters, list, new_task, task_dtos, task_id};
 use crate::http::{id, parse_date, parse_timestamp};
-use crate::kernel::{Actor, Error, InvitationId, ProjectId, UserId, WorkspaceId};
+use crate::kernel::{Actor, CommentId, Error, InvitationId, NotificationId, ProjectId, UserId, WorkspaceId};
 
 const PATH: &str = "/tasks/v1/mcp";
 const METADATA_PATH: &str = "/.well-known/oauth-protected-resource/tasks/v1/mcp";
@@ -196,6 +200,8 @@ fn initialize(params: &Value) -> Value {
             When the user names a workspace, create projects there (create_project with workspace_id) and file existing ones with move_project; create_workspace makes a new one. \
             get_workspace lists its members; its owner can invite_to_workspace by email, cancel_workspace_invitation and remove_workspace_member, rename_workspace and delete_workspace. \
             A project's owner can delete_project, which deletes its tasks too; confirm deletions with the user first. \
+            get_project lists a project's members, whose ids are what assignee_id takes; invite_to_project shares a single project. \
+            Invitations the user received are in list_invitations (accept_invitation, decline_invitation); notifications in list_notifications; history in get_activity. \
             Only a project's owner can move it, and only into a workspace they're in. \
             \n\nTasks without a project go to the user's inbox. Notes and comments are GitHub-flavored Markdown. Statuses: todo, in_progress, waiting, done, cancelled. \
             Priorities: none, low, medium, high, urgent. Dates are YYYY-MM-DD; times are RFC 3339 in UTC.",
@@ -288,6 +294,81 @@ struct WorkspaceInvitationArgs {
 struct ProjectArgs {
     project_id: String,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateProjectArgs {
+    project_id: String,
+    name: Option<String>,
+    description: Option<String>,
+    color: Option<String>,
+    archived: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectInviteArgs {
+    project_id: String,
+    email: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectInvitationArgs {
+    project_id: String,
+    invitation_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectMemberArgs {
+    project_id: String,
+    user_id: String,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum InvitationKind {
+    Project,
+    Workspace,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RespondArgs {
+    invitation_id: String,
+    kind: InvitationKind,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EditCommentArgs {
+    comment_id: String,
+    body: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CommentRefArgs {
+    comment_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ActivityArgs {
+    task_id: Option<String>,
+    project_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarkReadArgs {
+    notification_ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoArgs {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -473,6 +554,118 @@ impl Mcp {
                 let WorkspaceArgs { workspace_id } = args(arguments)?;
                 delete_workspace(app, actor, id(&workspace_id, WorkspaceId::parse, "workspace")?).await?;
                 json!({ "deleted": true })
+            }
+            "get_project" => {
+                let ProjectArgs { project_id } = args(arguments)?;
+                to_json(&project_detail_dto(app, actor, id(&project_id, ProjectId::parse, "project")?).await?)
+            }
+            "update_project" => {
+                let UpdateProjectArgs {
+                    project_id,
+                    name,
+                    description,
+                    color,
+                    archived,
+                } = args(arguments)?;
+                let changes = ProjectChanges {
+                    name,
+                    description,
+                    color,
+                    archived,
+                    ..ProjectChanges::default()
+                };
+                let view = app
+                    .projects
+                    .update(actor, id(&project_id, ProjectId::parse, "project")?, changes)
+                    .await?;
+                to_json(&project_dtos(app, &[view]).await?.remove(0))
+            }
+            "invite_to_project" => {
+                let ProjectInviteArgs { project_id, email } = args(arguments)?;
+                let project = id(&project_id, ProjectId::parse, "project")?;
+                app.projects.invite(actor, project, &email).await?;
+                // The detail shows the new invitation among the pending ones.
+                to_json(&project_detail_dto(app, actor, project).await?)
+            }
+            "cancel_project_invitation" => {
+                let ProjectInvitationArgs { project_id, invitation_id } = args(arguments)?;
+                let project = id(&project_id, ProjectId::parse, "project")?;
+                let invitation = id(&invitation_id, InvitationId::parse, "invitation")?;
+                app.projects.cancel_invitation(actor, project, invitation).await?;
+                json!({ "cancelled": true })
+            }
+            "remove_project_member" => {
+                let ProjectMemberArgs { project_id, user_id } = args(arguments)?;
+                let project = id(&project_id, ProjectId::parse, "project")?;
+                remove_project_member(app, actor, project, id(&user_id, UserId::parse, "member")?).await?;
+                json!({ "removed": true })
+            }
+            "list_invitations" => {
+                let NoArgs {} = args(arguments)?;
+                let projects = named(app.projects.invitations_for(actor).await?);
+                let workspaces = app.projects.workspace_invitations_for(actor).await?;
+                json!({
+                    "projects": to_json(&invitation_dtos(app, &projects).await?),
+                    "workspaces": to_json(&workspace_invitation_dtos(app, &workspaces).await?),
+                })
+            }
+            "accept_invitation" => {
+                let RespondArgs { invitation_id, kind } = args(arguments)?;
+                let invitation = id(&invitation_id, InvitationId::parse, "invitation")?;
+                match kind {
+                    InvitationKind::Project => {
+                        let view = app.projects.accept(actor, invitation).await?;
+                        json!({ "project": to_json(&project_dtos(app, &[view]).await?.remove(0)) })
+                    }
+                    InvitationKind::Workspace => {
+                        let view = app.projects.accept_workspace_invitation(actor, invitation).await?;
+                        json!({ "workspace": to_json(&workspace_dto(&view)) })
+                    }
+                }
+            }
+            "decline_invitation" => {
+                let RespondArgs { invitation_id, kind } = args(arguments)?;
+                let invitation = id(&invitation_id, InvitationId::parse, "invitation")?;
+                match kind {
+                    InvitationKind::Project => app.projects.decline(actor, invitation).await?,
+                    InvitationKind::Workspace => app.projects.decline_workspace_invitation(actor, invitation).await?,
+                }
+                json!({ "declined": true })
+            }
+            "edit_comment" => {
+                let EditCommentArgs { comment_id, body } = args(arguments)?;
+                let comment = app
+                    .comments
+                    .edit(actor, id(&comment_id, CommentId::parse, "comment")?, &body)
+                    .await?;
+                to_json(&comment_dtos(app, &[comment]).await?.remove(0))
+            }
+            "delete_comment" => {
+                let CommentRefArgs { comment_id } = args(arguments)?;
+                app.comments.delete(actor, id(&comment_id, CommentId::parse, "comment")?).await?;
+                json!({ "deleted": true })
+            }
+            "get_activity" => {
+                let ActivityArgs { task_id: task, project_id } = args(arguments)?;
+                let entries = match (task, project_id) {
+                    (Some(raw), None) => app.comments.task_activity(actor, task_id(&raw)?).await?,
+                    (None, Some(raw)) => app.comments.project_activity(actor, id(&raw, ProjectId::parse, "project")?).await?,
+                    _ => return Err(ToolError::Failed(Error::Invalid("give either task_id or project_id".into()))),
+                };
+                json!({ "activity": to_json(&activity_dtos(app, &entries).await?) })
+            }
+            "list_notifications" => {
+                let NoArgs {} = args(arguments)?;
+                to_json(&notification_list(app, actor).await?)
+            }
+            "mark_notifications_read" => {
+                let MarkReadArgs { notification_ids } = args(arguments)?;
+                let ids = notification_ids
+                    .iter()
+                    .map(|raw| id(raw, NotificationId::parse, "notification"))
+                    .collect::<Result<Vec<_>, _>>()?;
+                app.home.mark_read(actor, &ids).await?;
+                json!({ "marked": ids.len() })
             }
             "move_project" => {
                 let MoveProjectArgs { project_id, workspace_id } = args(arguments)?;
@@ -684,6 +877,34 @@ fn tools() -> Value {
           "description": "The owner removes a member; anyone else can pass their own id (from whoami) to leave. They lose access to its projects unless one was shared with them directly, and are unassigned from tasks there.",
           "inputSchema": object(json!({ "workspace_id": id("workspace"), "user_id": id("member") }), &["workspace_id", "user_id"]),
           "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
+        { "name": "get_project", "title": "Get a project",
+          "description": "A project with its members (ids, names, emails, roles; use a member's id as a task's assignee_id) and, for its owner, pending invitations.",
+          "inputSchema": object(json!({ "project_id": id("project") }), &["project_id"]), "annotations": read },
+        { "name": "update_project", "title": "Update a project",
+          "description": "Renames a project, or changes its description or color, or archives it (archived: true) or restores it (false). Fields left out stay. Only its owner can archive it.",
+          "inputSchema": object(json!({
+              "project_id": id("project"), "name": { "type": "string", "maxLength": 80 }, "description": { "type": "string" },
+              "color": { "type": "string", "enum": ["gray", "red", "orange", "amber", "green", "teal", "blue", "indigo", "violet", "pink"] }, "archived": { "type": "boolean" },
+          }), &["project_id"]), "annotations": write },
+        { "name": "invite_to_project", "title": "Invite someone to a project",
+          "description": "Emails an invitation to work in one project. Confirm the address with the user first. To share several projects, prefer a workspace.",
+          "inputSchema": object(json!({ "project_id": id("project"), "email": { "type": "string", "format": "email", "maxLength": 254 } }), &["project_id", "email"]),
+          "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true } },
+        { "name": "cancel_project_invitation", "title": "Cancel a project invitation", "description": "Withdraws a pending invitation (ids from get_project).",
+          "inputSchema": object(json!({ "project_id": id("project"), "invitation_id": id("invitation") }), &["project_id", "invitation_id"]),
+          "annotations": write },
+        { "name": "remove_project_member", "title": "Remove someone from a project",
+          "description": "The owner removes a member; anyone else can pass their own id (from whoami) to leave. They're unassigned from its tasks. People there through a workspace leave the workspace instead.",
+          "inputSchema": object(json!({ "project_id": id("project"), "user_id": id("member") }), &["project_id", "user_id"]),
+          "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
+        { "name": "list_invitations", "title": "List my invitations", "description": "Invitations the user has received and not answered, to projects and to workspaces.",
+          "inputSchema": object(json!({}), &[]), "annotations": read },
+        { "name": "accept_invitation", "title": "Accept an invitation", "description": "Joins the project or workspace the invitation is for.",
+          "inputSchema": object(json!({ "invitation_id": id("invitation"), "kind": { "type": "string", "enum": ["project", "workspace"] } }), &["invitation_id", "kind"]),
+          "annotations": write },
+        { "name": "decline_invitation", "title": "Decline an invitation", "description": "Turns an invitation down.",
+          "inputSchema": object(json!({ "invitation_id": id("invitation"), "kind": { "type": "string", "enum": ["project", "workspace"] } }), &["invitation_id", "kind"]),
+          "annotations": write },
         { "name": "delete_project", "title": "Delete a project",
           "description": "Deletes a project with all its tasks, subtasks and comments, for good. Only its owner can; the inbox can't be deleted. Confirm with the user first, naming the project.",
           "inputSchema": object(json!({ "project_id": id("project") }), &["project_id"]),
@@ -729,6 +950,20 @@ fn tools() -> Value {
         { "name": "delete_task", "title": "Delete a task", "description": "Deletes a task and its subtasks for good.",
           "inputSchema": object(json!({ "task_id": id("task") }), &["task_id"]),
           "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
+        { "name": "edit_comment", "title": "Edit a comment", "description": "Replaces the text of one of the user's own comments (ids from get_task).",
+          "inputSchema": object(json!({ "comment_id": id("comment"), "body": markdown(10000) }), &["comment_id", "body"]), "annotations": write },
+        { "name": "delete_comment", "title": "Delete a comment", "description": "Deletes one of the user's own comments.",
+          "inputSchema": object(json!({ "comment_id": id("comment") }), &["comment_id"]),
+          "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
+        { "name": "get_activity", "title": "Get activity",
+          "description": "What happened on a task or in a project, newest first: who created, changed, completed, assigned or commented, and when. Give task_id or project_id.",
+          "inputSchema": object(json!({ "task_id": id("task"), "project_id": id("project") }), &[]), "annotations": read },
+        { "name": "list_notifications", "title": "List notifications",
+          "description": "The user's recent notifications (assignments, comments, mentions, invitations), newest first, with the unread count.",
+          "inputSchema": object(json!({}), &[]), "annotations": read },
+        { "name": "mark_notifications_read", "title": "Mark notifications read",
+          "inputSchema": object(json!({ "notification_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 200 } }), &["notification_ids"]),
+          "description": "Marks notifications as read (ids from list_notifications).", "annotations": write },
         { "name": "add_comment", "title": "Comment on a task", "description": "Adds a comment (Markdown) as the user. People involved in the task are notified.",
           "inputSchema": object(json!({ "task_id": id("task"), "body": markdown(10000) }), &["task_id", "body"]), "annotations": write },
         { "name": "list_tags", "title": "List tags", "description": "Tags in use, with how many open tasks have each.",

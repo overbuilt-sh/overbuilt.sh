@@ -8,5 +8,6 @@ pub mod infrastructure;
 mod interface;
 
 pub use interface::{
-    delete_workspace, invitation_dtos, named, project_dtos, remove_workspace_member, router, workspace_detail_dto, workspace_dto,
+    delete_workspace, invitation_dtos, named, project_detail_dto, project_dtos, remove_project_member, remove_workspace_member, router,
+    workspace_detail_dto, workspace_dto, workspace_invitation_dtos,
 };

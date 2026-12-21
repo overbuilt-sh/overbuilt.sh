@@ -5,4 +5,4 @@ pub mod application;
 pub mod domain;
 mod interface;
 
-pub use interface::router;
+pub use interface::{notification_list, router};
