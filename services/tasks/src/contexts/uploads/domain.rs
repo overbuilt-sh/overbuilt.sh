@@ -5,6 +5,11 @@ use crate::kernel::{Result, TaskId, UploadId, UserId, invalid};
 /// Uploads larger than this are refused.
 pub const MAX_BYTES: usize = 25 * 1024 * 1024;
 
+/// How long a file may go unused (in neither its task's notes nor its
+/// comments) before it's deleted: long enough for a draft to be saved or an
+/// edit undone.
+pub const KEEP_UNUSED_SECS: u64 = 24 * 60 * 60;
+
 /// The images shown inline in notes and comments. Every other file, SVG
 /// included (it can carry script), is only ever downloaded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

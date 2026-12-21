@@ -989,7 +989,7 @@ fn tools() -> Value {
           "inputSchema": object(json!({ "task_id": id("task") }), &["task_id"]),
           "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
         { "name": "upload_file", "title": "Upload a file",
-          "description": "Adds a file of any type (up to 25 MB) to a task and returns a Markdown snippet to put in that task's notes or a comment on it: PNG, JPEG, GIF and WebP images show inline, anything else is a download link. Only people who can see the task can get the file.",
+          "description": "Adds a file of any type (up to 25 MB) to a task and returns a Markdown snippet to put in that task's notes or a comment on it: PNG, JPEG, GIF and WebP images show inline, anything else is a download link. Only people who can see the task can get the file. Put the Markdown in the task's notes or a comment: files used in neither for a day are deleted.",
           "inputSchema": object(json!({
               "task_id": id("task"),
               "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The file's name, with its extension, e.g. \"Q1 plan.pdf\"." },

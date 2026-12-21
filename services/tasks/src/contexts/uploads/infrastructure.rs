@@ -69,6 +69,23 @@ impl ObjectStore for R2Store {
         let url = action.sign(Duration::from_secs(600));
         Box::pin(async move { Ok(Served::Redirect(url.into())) })
     }
+
+    fn delete<'a>(&'a self, key: &'a str) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(async move {
+            let url = self
+                .bucket
+                .delete_object(Some(&self.credentials), key)
+                .sign(Duration::from_secs(60));
+            let response = self.http.delete(url).send().await.context("deleting an upload")?;
+            // S3 answers 204 whether or not the file was there.
+            if !response.status().is_success() && response.status() != reqwest::StatusCode::NOT_FOUND {
+                let status = response.status();
+                let body = response.text().await.unwrap_or_default();
+                bail!("deleting an upload failed: {status} {}", body.chars().take(300).collect::<String>());
+            }
+            Ok(())
+        })
+    }
 }
 
 /// A directory, for running locally and in tests.
@@ -100,6 +117,16 @@ impl ObjectStore for LocalStore {
             Ok(Served::Bytes(data))
         })
     }
+
+    fn delete<'a>(&'a self, key: &'a str) -> BoxFuture<'a, anyhow::Result<()>> {
+        let path = self.dir.join(key);
+        Box::pin(async move {
+            match tokio::fs::remove_file(path).await {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error).context("deleting an upload"),
+                _ => Ok(()),
+            }
+        })
+    }
 }
 
 /// Stands in when production has no R2 keys: every upload fails, loudly.
@@ -111,6 +138,10 @@ impl ObjectStore for Unconfigured {
     }
 
     fn serve<'a>(&'a self, _upload: &'a Upload) -> BoxFuture<'a, anyhow::Result<Served>> {
+        Box::pin(async { bail!("uploads need R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT") })
+    }
+
+    fn delete<'a>(&'a self, _key: &'a str) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(async { bail!("uploads need R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT") })
     }
 }
@@ -166,6 +197,50 @@ impl UploadStore for PgUploads {
                 })
             })
             .transpose()
+        })
+    }
+
+    fn mark_unused(&self, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<()>> {
+        Box::pin(async move {
+            // Only rows whose state changed are written. A file counts as used
+            // when its id is in its task's notes or one of its comments.
+            sqlx::query(
+                "WITH state AS (
+                     SELECT u.id, u.unused_since,
+                            EXISTS (SELECT 1 FROM tasks t WHERE t.id = u.task_id AND strpos(t.notes, u.id::text) > 0)
+                            OR EXISTS (SELECT 1 FROM comments c WHERE c.task_id = u.task_id AND strpos(c.body, u.id::text) > 0) AS used
+                     FROM uploads u
+                 )
+                 UPDATE uploads SET unused_since = CASE WHEN state.used THEN NULL ELSE $1 END
+                 FROM state
+                 WHERE uploads.id = state.id AND state.used = (state.unused_since IS NOT NULL)",
+            )
+            .bind(now)
+            .execute(&self.db)
+            .await?;
+            Ok(())
+        })
+    }
+
+    fn unused_since(&self, before: DateTime<Utc>, limit: i64) -> BoxFuture<'_, anyhow::Result<Vec<(UploadId, String)>>> {
+        Box::pin(async move {
+            let rows: Vec<(Uuid, String)> =
+                sqlx::query_as("SELECT id, key FROM uploads WHERE unused_since <= $1 ORDER BY unused_since LIMIT $2")
+                    .bind(before)
+                    .bind(limit)
+                    .fetch_all(&self.db)
+                    .await?;
+            Ok(rows.into_iter().map(|(id, key)| (UploadId::from_uuid(id), key)).collect())
+        })
+    }
+
+    fn delete(&self, id: UploadId) -> BoxFuture<'_, anyhow::Result<()>> {
+        Box::pin(async move {
+            sqlx::query("DELETE FROM uploads WHERE id = $1")
+                .bind(id.as_uuid())
+                .execute(&self.db)
+                .await?;
+            Ok(())
         })
     }
 }
