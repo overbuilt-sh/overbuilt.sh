@@ -58,11 +58,27 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Workspaces: a folding row, its projects indented beneath. */
+/*
+ * Workspaces: a quiet row (a letter tile, the name, a chevron) that folds
+ * its projects, which sit indented beneath it. Add and "…" show on hover.
+ */
+.proj-side-list > li:not(.proj-ws) + .proj-ws {
+  margin-top: var(--space-3);
+}
+
+.proj-ws + .proj-ws {
+  margin-top: var(--space-1);
+}
+
 .proj-ws-row {
   position: relative;
   display: flex;
   align-items: center;
+  border-radius: var(--radius-sm);
+}
+
+.proj-ws-row:hover {
+  background: var(--accent);
 }
 
 .proj-ws-toggle {
@@ -72,16 +88,12 @@
   align-items: center;
   gap: var(--space-2);
   height: 2rem;
-  padding: 0 2rem 0 var(--space-2);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--foreground);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 500;
   text-align: left;
-}
-
-.proj-ws-toggle:hover {
-  background: var(--accent);
 }
 
 .proj-ws-toggle:focus-visible {
@@ -89,17 +101,37 @@
   outline-offset: -2px;
 }
 
+.proj-ws-toggle .proj-side-name {
+  flex: 0 1 auto;
+}
+
+.proj-ws-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 0.3125rem;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .proj-ws-toggle .proj-side-shared {
-  width: 0.875rem;
-  height: 0.875rem;
+  flex: none;
+  width: 0.8125rem;
+  height: 0.8125rem;
   color: var(--muted-foreground);
 }
 
 .proj-ws-chevron {
-  width: 0.875rem;
-  height: 0.875rem;
-  flex-shrink: 0;
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
   color: var(--muted-foreground);
+  opacity: 0.7;
   transition: transform var(--duration-fast) ease;
 }
 
@@ -107,41 +139,40 @@
   transform: rotate(90deg);
 }
 
-.proj-ws-menu {
+.proj-ws-actions {
   position: absolute;
   right: 0.25rem;
-}
-
-.proj-ws-menu > .ob-button {
-  width: 1.5rem;
-  height: 1.5rem;
-  color: var(--muted-foreground);
+  display: flex;
+  align-items: center;
   opacity: 0;
 }
 
-.proj-ws-row:hover .proj-ws-menu > .ob-button,
-.proj-ws-menu > .ob-button:focus-visible,
-.proj-ws-menu > .ob-button[aria-expanded="true"] {
+.proj-ws-actions .ob-button {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--muted-foreground);
+}
+
+.proj-ws-actions .ob-button:hover {
+  color: var(--foreground);
+}
+
+.proj-ws-row:hover .proj-ws-actions,
+.proj-ws-actions:focus-within,
+.proj-ws-actions:has([aria-expanded="true"]) {
   opacity: 1;
 }
 
 @media (hover: none) {
-  .proj-ws-menu > .ob-button {
+  .proj-ws-actions {
     opacity: 1;
   }
 }
 
-.proj-ws-projects {
-  margin-left: 0.875rem;
-  padding-left: var(--space-1);
-  border-left: 1px solid var(--border);
-}
-
-.proj-ws-empty {
-  width: calc(100% - 0.875rem);
-  margin-left: 0.875rem;
-  height: 1.75rem;
-  font-size: var(--text-xs);
+/* Projects in a workspace line up under its name. */
+.proj-side-list.proj-ws-projects {
+  margin-top: 1px;
+  padding-left: 1.25rem;
 }
 
 .proj-side-loading {

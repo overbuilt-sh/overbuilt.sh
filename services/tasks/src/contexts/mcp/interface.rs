@@ -23,11 +23,11 @@ use serde_json::{Value, json};
 use crate::App;
 use crate::contexts::comments::comment_dto;
 use crate::contexts::projects::application::ProjectChanges;
-use crate::contexts::projects::{project_dtos, workspace_dto};
+use crate::contexts::projects::{project_dtos, remove_workspace_member, workspace_detail_dto, workspace_dto};
 use crate::contexts::tasks::application::{Link, TaskChanges};
 use crate::contexts::tasks::{ListFilters, list, new_task, task_dtos, task_id};
 use crate::http::{id, parse_date, parse_timestamp};
-use crate::kernel::{Actor, Error, ProjectId, UserId, WorkspaceId};
+use crate::kernel::{Actor, Error, InvitationId, ProjectId, UserId, WorkspaceId};
 
 const PATH: &str = "/tasks/v1/mcp";
 const METADATA_PATH: &str = "/.well-known/oauth-protected-resource/tasks/v1/mcp";
@@ -189,8 +189,14 @@ fn initialize(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": "overbuilt-tasks", "title": "Overbuilt Tasks", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Overbuilt Tasks: the user's projects and tasks. Start with what_needs_attention or list_projects. Projects can be grouped in workspaces (list_workspaces); everyone in a workspace can work in its projects. \
-            Tasks without a project go to the user's inbox. Statuses: todo, in_progress, waiting, done, cancelled. \
+        "instructions": "Overbuilt Tasks: the user's projects and tasks. Start with what_needs_attention, or list_workspaces and list_projects to see how the user's work is organized. \
+            \n\nWorkspaces group projects, e.g. one per company, client or team. A project is either in one workspace or at the top level. \
+            Everyone in a workspace can see and work in all of its projects, including ones added later, so putting a project in a workspace shares it with them. \
+            A project shared with someone on its own shows at their top level. \
+            When the user names a workspace, create projects there (create_project with workspace_id) and file existing ones with move_project; create_workspace makes a new one. \
+            get_workspace lists its members; its owner can invite_to_workspace by email, cancel_workspace_invitation and remove_workspace_member, and rename_workspace. \
+            Only a project's owner can move it, and only into a workspace they're in. \
+            \n\nTasks without a project go to the user's inbox. Notes and comments are GitHub-flavored Markdown. Statuses: todo, in_progress, waiting, done, cancelled. \
             Priorities: none, low, medium, high, urgent. Dates are YYYY-MM-DD; times are RFC 3339 in UTC.",
     })
 }
@@ -240,6 +246,40 @@ struct CreateProjectArgs {
 #[serde(deny_unknown_fields)]
 struct CreateWorkspaceArgs {
     name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkspaceArgs {
+    workspace_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RenameWorkspaceArgs {
+    workspace_id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InviteArgs {
+    workspace_id: String,
+    email: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkspaceMemberArgs {
+    workspace_id: String,
+    user_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkspaceInvitationArgs {
+    workspace_id: String,
+    invitation_id: String,
 }
 
 #[derive(Deserialize)]
@@ -382,6 +422,40 @@ impl Mcp {
             "create_workspace" => {
                 let CreateWorkspaceArgs { name } = args(arguments)?;
                 to_json(&workspace_dto(&app.projects.create_workspace(actor, &name).await?))
+            }
+            "get_workspace" => {
+                let WorkspaceArgs { workspace_id } = args(arguments)?;
+                let workspace = id(&workspace_id, WorkspaceId::parse, "workspace")?;
+                to_json(&workspace_detail_dto(app, actor, workspace).await?)
+            }
+            "rename_workspace" => {
+                let RenameWorkspaceArgs { workspace_id, name } = args(arguments)?;
+                let workspace = id(&workspace_id, WorkspaceId::parse, "workspace")?;
+                to_json(&workspace_dto(&app.projects.rename_workspace(actor, workspace, &name).await?))
+            }
+            "invite_to_workspace" => {
+                let InviteArgs { workspace_id, email } = args(arguments)?;
+                let workspace = id(&workspace_id, WorkspaceId::parse, "workspace")?;
+                app.projects.invite_to_workspace(actor, workspace, &email).await?;
+                // The detail shows the new invitation among the pending ones.
+                to_json(&workspace_detail_dto(app, actor, workspace).await?)
+            }
+            "cancel_workspace_invitation" => {
+                let WorkspaceInvitationArgs {
+                    workspace_id,
+                    invitation_id,
+                } = args(arguments)?;
+                let workspace = id(&workspace_id, WorkspaceId::parse, "workspace")?;
+                let invitation = id(&invitation_id, InvitationId::parse, "invitation")?;
+                app.projects.cancel_workspace_invitation(actor, workspace, invitation).await?;
+                json!({ "cancelled": true })
+            }
+            "remove_workspace_member" => {
+                let WorkspaceMemberArgs { workspace_id, user_id } = args(arguments)?;
+                let workspace = id(&workspace_id, WorkspaceId::parse, "workspace")?;
+                let user = id(&user_id, UserId::parse, "member")?;
+                remove_workspace_member(app, actor, workspace, user).await?;
+                json!({ "removed": true })
             }
             "move_project" => {
                 let MoveProjectArgs { project_id, workspace_id } = args(arguments)?;
@@ -550,6 +624,11 @@ fn tools() -> Value {
     });
     let read = json!({ "readOnlyHint": true, "openWorldHint": false });
     let write = json!({ "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false });
+    // What the app renders, so agents can write notes and comments that read well there.
+    let markdown = |max: u32| {
+        json!({ "type": "string", "maxLength": max,
+            "description": "GitHub-flavored Markdown: headings, bold, italic, ~~strikethrough~~, links, `code`, code blocks, quotes, lists, - [ ] checklists and tables. Images aren't shown." })
+    };
     let object = |properties: Value, required: &[&str]| json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false });
     json!([
         { "name": "whoami", "title": "Who am I", "description": "The signed-in person's name, email and id.",
@@ -571,6 +650,23 @@ fn tools() -> Value {
           "inputSchema": object(json!({}), &[]), "annotations": read },
         { "name": "create_workspace", "title": "Create a workspace", "description": "Creates a workspace owned by the user, to group projects in.",
           "inputSchema": object(json!({ "name": { "type": "string", "maxLength": 80 } }), &["name"]), "annotations": write },
+        { "name": "get_workspace", "title": "Get a workspace",
+          "description": "A workspace with its members (name, email, role) and, for its owner, pending invitations.",
+          "inputSchema": object(json!({ "workspace_id": id("workspace") }), &["workspace_id"]), "annotations": read },
+        { "name": "rename_workspace", "title": "Rename a workspace", "description": "Renames a workspace. Only its owner can.",
+          "inputSchema": object(json!({ "workspace_id": id("workspace"), "name": { "type": "string", "maxLength": 80 } }), &["workspace_id", "name"]),
+          "annotations": write },
+        { "name": "invite_to_workspace", "title": "Invite someone to a workspace",
+          "description": "Emails an invitation to join a workspace, giving access to every project in it once accepted. Only the workspace's owner can invite. Confirm the address with the user first.",
+          "inputSchema": object(json!({ "workspace_id": id("workspace"), "email": { "type": "string", "format": "email", "maxLength": 254 } }), &["workspace_id", "email"]),
+          "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true } },
+        { "name": "cancel_workspace_invitation", "title": "Cancel a workspace invitation", "description": "Withdraws a pending invitation (ids from get_workspace).",
+          "inputSchema": object(json!({ "workspace_id": id("workspace"), "invitation_id": id("invitation") }), &["workspace_id", "invitation_id"]),
+          "annotations": write },
+        { "name": "remove_workspace_member", "title": "Remove someone from a workspace",
+          "description": "The owner removes a member; anyone else can pass their own id (from whoami) to leave. They lose access to its projects unless one was shared with them directly, and are unassigned from tasks there.",
+          "inputSchema": object(json!({ "workspace_id": id("workspace"), "user_id": id("member") }), &["workspace_id", "user_id"]),
+          "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
         { "name": "move_project", "title": "Move a project to a workspace",
           "description": "Puts a project the user owns in one of their workspaces, which shares it with everyone there. A null workspace_id moves it back to the top level.",
           "inputSchema": object(json!({ "project_id": id("project"), "workspace_id": nullable(id("workspace")) }), &["project_id", "workspace_id"]),
@@ -590,7 +686,7 @@ fn tools() -> Value {
           "inputSchema": object(json!({
               "title": { "type": "string", "maxLength": 500 }, "project_id": id("project"),
               "parent_id": { "type": "string", "description": "Make it a subtask of this task." },
-              "notes": { "type": "string", "description": "Markdown." }, "status": status, "priority": priority,
+              "notes": markdown(20000), "status": status, "priority": priority,
               "due_date": date("When it's due."), "tags": tags, "links": links,
               "assignee_id": { "type": "string", "description": "A member of the project." },
               "reminder_at": time("When to remind the task's owner."),
@@ -598,7 +694,7 @@ fn tools() -> Value {
         { "name": "update_task", "title": "Update a task",
           "description": "Changes a task. Fields left out stay; null clears due_date, assignee_id, reminder_at or snoozed_until. tags and links replace the lists.",
           "inputSchema": object(json!({
-              "task_id": id("task"), "title": { "type": "string" }, "notes": { "type": "string" }, "status": status, "priority": priority,
+              "task_id": id("task"), "title": { "type": "string" }, "notes": markdown(20000), "status": status, "priority": priority,
               "due_date": nullable(date("When it's due.")), "assignee_id": nullable(json!({ "type": "string" })),
               "reminder_at": nullable(time("When to remind.")), "snoozed_until": nullable(time("Hide it from attention until then.")),
               "project_id": id("project to move it to"), "tags": tags, "links": links,
@@ -609,7 +705,7 @@ fn tools() -> Value {
           "inputSchema": object(json!({ "task_id": id("task") }), &["task_id"]),
           "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
         { "name": "add_comment", "title": "Comment on a task", "description": "Adds a comment (Markdown) as the user. People involved in the task are notified.",
-          "inputSchema": object(json!({ "task_id": id("task"), "body": { "type": "string", "maxLength": 10000 } }), &["task_id", "body"]), "annotations": write },
+          "inputSchema": object(json!({ "task_id": id("task"), "body": markdown(10000) }), &["task_id", "body"]), "annotations": write },
         { "name": "list_tags", "title": "List tags", "description": "Tags in use, with how many open tasks have each.",
           "inputSchema": object(json!({}), &[]), "annotations": read },
     ])

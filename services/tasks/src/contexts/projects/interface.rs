@@ -21,7 +21,7 @@ use contracts::tasks::v1::types::{
 use super::application::{Invitation, Project, ProjectChanges, ProjectView, Workspace, WorkspaceInvitation, WorkspaceView};
 use crate::App;
 use crate::http::{failures, id, person, timestamp};
-use crate::kernel::{InvitationId, ProjectId, Result, UserId, WorkspaceId};
+use crate::kernel::{Actor, InvitationId, ProjectId, Result, UserId, WorkspaceId};
 
 failures!(
     ProjectsListProjectsServerError,
@@ -121,6 +121,44 @@ fn project_id(raw: &str) -> Result<ProjectId> {
 
 fn workspace_id(raw: &str) -> Result<WorkspaceId> {
     id(raw, WorkspaceId::parse, "workspace")
+}
+
+/// A workspace with its members and pending invitations (the latter only for its owner to act on).
+pub async fn workspace_detail_dto(app: &App, actor: &Actor, id: WorkspaceId) -> Result<WorkspaceDetailDto> {
+    let detail = app.projects.workspace_detail(actor, id).await?;
+    let people = app.people.many(detail.members.iter().map(|member| member.user)).await?;
+    let members = detail
+        .members
+        .iter()
+        .map(|member| WorkspaceMemberDto {
+            person: people.get(&member.user).map(|found| Box::new(person(found))),
+            role: member.role.as_str().to_owned(),
+            joined_at: timestamp(member.joined_at),
+        })
+        .collect();
+    let invitations: Vec<(WorkspaceInvitation, Workspace)> = detail
+        .invitations
+        .iter()
+        .map(|invitation| (invitation.clone(), detail.view.workspace.clone()))
+        .collect();
+    Ok(WorkspaceDetailDto {
+        workspace: Some(Box::new(workspace_dto(&detail.view))),
+        members,
+        invitations: workspace_invitation_dtos(app, &invitations).await?,
+    })
+}
+
+/// Removes someone from a workspace (or lets them leave). They lose its
+/// projects unless they were invited to one directly, so their assignments
+/// in those go too, as when someone leaves a project.
+pub async fn remove_workspace_member(app: &App, actor: &Actor, workspace: WorkspaceId, user: UserId) -> Result<()> {
+    app.projects.remove_workspace_member(actor, workspace, user).await?;
+    for project in app.projects.workspace_projects(workspace).await? {
+        if !app.projects.is_member(project, user).await? {
+            app.tasks.unassign(project, user).await?;
+        }
+    }
+    Ok(())
 }
 
 pub fn workspace_dto(view: &WorkspaceView) -> WorkspaceDto {
@@ -344,27 +382,7 @@ impl WorkspacesApi for Http {
         request: WorkspaceIdRequest,
     ) -> Result<WorkspaceDetailDto, WorkspacesGetWorkspaceServerError> {
         let actor = self.app.actor(&context.headers).await?;
-        let detail = self.app.projects.workspace_detail(&actor, workspace_id(&request.id)?).await?;
-        let people = self.app.people.many(detail.members.iter().map(|member| member.user)).await?;
-        let members = detail
-            .members
-            .iter()
-            .map(|member| WorkspaceMemberDto {
-                person: people.get(&member.user).map(|found| Box::new(person(found))),
-                role: member.role.as_str().to_owned(),
-                joined_at: timestamp(member.joined_at),
-            })
-            .collect();
-        let invitations: Vec<(WorkspaceInvitation, Workspace)> = detail
-            .invitations
-            .iter()
-            .map(|invitation| (invitation.clone(), detail.view.workspace.clone()))
-            .collect();
-        Ok(WorkspaceDetailDto {
-            workspace: Some(Box::new(workspace_dto(&detail.view))),
-            members,
-            invitations: workspace_invitation_dtos(&self.app, &invitations).await?,
-        })
+        Ok(workspace_detail_dto(&self.app, &actor, workspace_id(&request.id)?).await?)
     }
 
     async fn update_workspace(
@@ -435,14 +453,8 @@ impl WorkspacesApi for Http {
         request: MemberRef,
     ) -> Result<Accepted, WorkspacesRemoveWorkspaceMemberServerError> {
         let actor = self.app.actor(&context.headers).await?;
-        let workspace = workspace_id(&request.id)?;
         let user = id(&request.user_id, UserId::parse, "member")?;
-        self.app.projects.remove_workspace_member(&actor, workspace, user).await?;
-        for project in self.app.projects.workspace_projects(workspace).await? {
-            if !self.app.projects.is_member(project, user).await? {
-                self.app.tasks.unassign(project, user).await?;
-            }
-        }
+        remove_workspace_member(&self.app, &actor, workspace_id(&request.id)?, user).await?;
         Ok(Accepted { accepted: true })
     }
 

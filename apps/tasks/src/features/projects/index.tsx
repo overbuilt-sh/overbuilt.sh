@@ -34,8 +34,8 @@ import { ProjectPage } from "./ProjectPage";
 import "./projects.css";
 
 /*
- * Projects: the sidebar (workspaces, each folding its projects, then the
- * projects outside any) with open counts, each project's page (tasks,
+ * Projects: the sidebar (projects outside any workspace, then workspaces,
+ * each folding its projects) with open counts, each project's page (tasks,
  * activity, sharing), and a page of every project including archived ones.
  */
 
@@ -104,6 +104,10 @@ function ProjectsSidebar() {
         </button>
       ) : (
         <ul className="shell-nav proj-side-list">
+          {/* Projects outside any workspace first, so nothing after a workspace looks like it's in it. */}
+          {topLevel.map((p) => (
+            <ProjectLink key={p.id} project={p} />
+          ))}
           {(workspaces.data ?? []).map((w) => {
             const inside = list.filter((p) => p.workspaceId === w.id);
             const open = !isFolded(w.id);
@@ -111,32 +115,36 @@ function ProjectsSidebar() {
               <li key={w.id} className="proj-ws">
                 <div className="proj-ws-row">
                   <button type="button" className="proj-ws-toggle" aria-expanded={open} onClick={() => toggle(w.id)}>
-                    <ChevronRightIcon className="proj-ws-chevron" data-open={open || undefined} />
+                    <span className="proj-ws-tile" aria-hidden="true">
+                      {w.name.trim().charAt(0).toUpperCase() || "W"}
+                    </span>
                     <span className="proj-side-name">{w.name}</span>
                     {w.memberCount > 1 ? <UsersIcon className="proj-side-shared" aria-label="Shared" /> : null}
+                    <ChevronRightIcon className="proj-ws-chevron" data-open={open || undefined} />
                   </button>
-                  <WorkspaceMenu workspace={w} onNewProject={() => setCreating({ workspaceId: w.id })} />
-                </div>
-                {open ? (
-                  inside.length > 0 ? (
-                    <ul className="proj-side-list proj-ws-projects">
-                      {inside.map((p) => (
-                        <ProjectLink key={p.id} project={p} />
-                      ))}
-                    </ul>
-                  ) : (
-                    <button type="button" className="proj-side-empty proj-ws-empty" onClick={() => setCreating({ workspaceId: w.id })}>
+                  <span className="proj-ws-actions">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`New project in ${w.name}`}
+                      title="New project here"
+                      onClick={() => setCreating({ workspaceId: w.id })}
+                    >
                       <PlusIcon />
-                      Add a project
-                    </button>
-                  )
+                    </Button>
+                    <WorkspaceMenu workspace={w} onNewProject={() => setCreating({ workspaceId: w.id })} />
+                  </span>
+                </div>
+                {open && inside.length > 0 ? (
+                  <ul className="proj-side-list proj-ws-projects">
+                    {inside.map((p) => (
+                      <ProjectLink key={p.id} project={p} />
+                    ))}
+                  </ul>
                 ) : null}
               </li>
             );
           })}
-          {topLevel.map((p) => (
-            <ProjectLink key={p.id} project={p} />
-          ))}
         </ul>
       )}
       <ProjectDialog open={creating !== null} onOpenChange={(o) => !o && setCreating(null)} workspaceId={creating?.workspaceId} />

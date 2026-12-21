@@ -7,4 +7,4 @@ pub mod domain;
 pub mod infrastructure;
 mod interface;
 
-pub use interface::{invitation_dtos, named, project_dtos, router, workspace_dto};
+pub use interface::{invitation_dtos, named, project_dtos, remove_workspace_member, router, workspace_detail_dto, workspace_dto};

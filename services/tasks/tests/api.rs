@@ -854,6 +854,73 @@ async fn mcp_tools_work_as_the_token_allows() {
 }
 
 #[tokio::test]
+async fn mcp_manages_workspaces_and_their_members() {
+    let world = World::new().await;
+    let (ada, bob) = (world.person("Ada").await, world.person("Bob").await);
+    let token = ada
+        .token(json!([{ "permissions": ["tasks.projects.read", "tasks.projects.edit", "tasks.tasks.read", "tasks.tasks.edit"], "resources": ["*"] }]))
+        .await;
+    let tool = |name: &str, arguments: Value| {
+        let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
+        let world = &world;
+        let token = token.clone();
+        async move {
+            let answer: Value = mcp(world, Some(&token), message).await.json().await.unwrap();
+            assert_eq!(answer["result"]["isError"], false, "{answer}");
+            answer["result"]["structuredContent"].clone()
+        }
+    };
+
+    let workspace = tool("create_workspace", json!({ "name": "Studio" })).await;
+    let workspace_id = workspace["id"].as_str().unwrap().to_owned();
+    let renamed = tool("rename_workspace", json!({ "workspace_id": workspace_id, "name": "The Studio" })).await;
+    assert_eq!(renamed["name"], "The Studio");
+
+    // An invitation is emailed and shows as pending.
+    let detail = tool("invite_to_workspace", json!({ "workspace_id": workspace_id, "email": bob.email })).await;
+    let pending = array(&detail, "invitations");
+    assert_eq!(pending.len(), 1);
+    assert!(
+        sent_to(&bob.email)
+            .iter()
+            .any(|mail| mail.subject.contains("invited you to “The Studio”"))
+    );
+
+    // Cancelling withdraws it; inviting again and accepting makes Bob a member.
+    tool(
+        "cancel_workspace_invitation",
+        json!({ "workspace_id": workspace_id, "invitation_id": pending[0]["id"] }),
+    )
+    .await;
+    let detail = tool("get_workspace", json!({ "workspace_id": workspace_id })).await;
+    assert!(array(&detail, "invitations").is_empty());
+    let detail = tool("invite_to_workspace", json!({ "workspace_id": workspace_id, "email": bob.email })).await;
+    let invitation_id = array(&detail, "invitations")[0]["id"].as_str().unwrap().to_owned();
+    bob.post(&format!("/workspace-invitations/{invitation_id}/accept"), json!({})).await;
+    let detail = tool("get_workspace", json!({ "workspace_id": workspace_id })).await;
+    let members: Vec<&str> = array(&detail, "members")
+        .iter()
+        .map(|member| member["person"]["display_name"].as_str().unwrap())
+        .collect();
+    assert_eq!(members.len(), 2);
+    assert!(members.contains(&"Bob"), "{members:?}");
+
+    // Removing him takes him out again.
+    let bob_id = array(&detail, "members")
+        .iter()
+        .find(|member| member["person"]["display_name"] == "Bob")
+        .unwrap()["person"]["id"]
+        .clone();
+    tool(
+        "remove_workspace_member",
+        json!({ "workspace_id": workspace_id, "user_id": bob_id }),
+    )
+    .await;
+    let detail = tool("get_workspace", json!({ "workspace_id": workspace_id })).await;
+    assert_eq!(array(&detail, "members").len(), 1);
+}
+
+#[tokio::test]
 async fn is_healthy_and_ready() {
     let world = World::new().await;
     assert_eq!(world.tasks.get("/healthz").await.status(), 200);
