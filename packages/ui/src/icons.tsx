@@ -50,6 +50,16 @@ export const ChevronLeftIcon = makeIcon("ChevronLeft", <path d="M15 6l-6 6 6 6" 
 export const ChevronsUpDownIcon = makeIcon("ChevronsUpDown", <path d="M8 9l4-4 4 4M8 15l4 4 4-4" />);
 export const ArrowRightIcon = makeIcon("ArrowRight", <path d="M5 12h14M13 6l6 6-6 6" />);
 export const ArrowLeftIcon = makeIcon("ArrowLeft", <path d="M19 12H5M11 6l-6 6 6 6" />);
+export const SlidersIcon = makeIcon(
+  "Sliders",
+  <>
+    <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+    <circle cx="16" cy="6" r="2" />
+    <circle cx="10" cy="12" r="2" />
+    <circle cx="18" cy="18" r="2" />
+  </>,
+);
+export const ArrowUpIcon = makeIcon("ArrowUp", <path d="M12 19V5M5 12l7-7 7 7" />);
 export const ArrowUpRightIcon = makeIcon("ArrowUpRight", <path d="M7 17L17 7M8 7h9v9" />);
 export const ExternalLinkIcon = makeIcon(
   "ExternalLink",

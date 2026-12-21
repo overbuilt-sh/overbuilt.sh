@@ -1,11 +1,12 @@
 import { Link, defineFeature, errorMessage, formatRelative, useUser } from "@overbuilt/runtime";
 import { BellIcon, Button, CheckCircleIcon, HomeIcon, Skeleton, UserPlusIcon, toast } from "@overbuilt/ui";
+import { PageHeader } from "@overbuilt/shell";
 import { useMemo } from "react";
 import { projectsApi, workspacesApi } from "../../api";
 import { LoadError } from "../../components/atoms";
 import { QuickAdd } from "../../components/QuickAdd";
 import { TaskList, TaskListSkeleton } from "../../components/TaskList";
-import { TaskSheet } from "../../components/TaskSheet";
+import { TaskListBody } from "../../components/TaskSheet";
 import { useProjectLookup } from "../../components/views";
 import { parseISODate } from "../../lib/dates";
 import { REASON_LABELS, extraReasons, groupAttention } from "../../lib/grouping";
@@ -42,17 +43,11 @@ function HomePage() {
 
   return (
     <>
-      <header className="page-header home-header">
-        <div>
-          <p className="home-date">{date}</p>
-          <h1>
-            {greeting(new Date())}
-            {firstName ? `, ${firstName}` : ""}
-          </h1>
-          <p>{attention.data ? summaryLine(counts, attention.data.items.length) : "\u00a0"}</p>
-        </div>
-        <div className="page-header-actions">
-          <Link to="/notifications" className="ob-button home-notif" data-variant="outline" data-size="md">
+      <PageHeader
+        title={`${greeting(new Date())}${firstName ? `, ${firstName}` : ""}`}
+        description={`${date} · ${attention.data ? summaryLine(counts, attention.data.items.length) : ""}`}
+        actions={
+          <Link to="/notifications" className="ob-button home-notif" data-variant="outline" data-size="sm">
             <BellIcon />
             Notifications
             {unread > 0 ? (
@@ -61,11 +56,10 @@ function HomePage() {
               </span>
             ) : null}
           </Link>
-        </div>
-      </header>
+        }
+      />
 
-      <QuickAdd placeholder="Add a task to your inbox" />
-
+      <TaskListBody top={<QuickAdd placeholder="Add a task to your inbox" variant="row" />}>
       <Invitations projectInvitations={attention.data?.invitations ?? []} />
 
       {attention.isLoading ? (
@@ -116,7 +110,7 @@ function HomePage() {
           ))}
         </div>
       )}
-      <TaskSheet />
+      </TaskListBody>
     </>
   );
 }

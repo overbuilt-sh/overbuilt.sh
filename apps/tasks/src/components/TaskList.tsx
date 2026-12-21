@@ -1,4 +1,4 @@
-import { Link, useLocation } from "@overbuilt/runtime";
+import { Link, useLocation, useSearchParams } from "@overbuilt/runtime";
 import { AlarmClockIcon, BellIcon, ChevronDownIcon, MessageIcon, SubtasksIcon, Skeleton, cx, toast } from "@overbuilt/ui";
 import { useState, type ReactNode } from "react";
 import { formatMoment } from "../lib/dates";
@@ -68,8 +68,9 @@ export function TaskRow({ task, project, chips, done, onToggle, href, hideDue }:
   const today = useToday();
   const snoozed = task.snoozedUntil && new Date(task.snoozedUntil).getTime() > Date.now();
   const reminder = task.reminderAt && new Date(task.reminderAt).getTime() > Date.now();
+  const current = useSearchParams().get("task") === task.id;
   return (
-    <li className="tk-row" data-done={done || undefined}>
+    <li className="tk-row" data-done={done || undefined} data-current={current || undefined}>
       <TaskCheck done={done} priority={task.priority} title={task.title} onToggle={onToggle} />
       <Link to={href} className="tk-row-main">
         <span className="tk-row-title">{task.title}</span>

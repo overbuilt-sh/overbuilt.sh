@@ -2,6 +2,7 @@ import { Link, defineFeature, useUser } from "@overbuilt/runtime";
 import { ArrowUpRightIcon, CheckSquareIcon, ChevronRightIcon, HomeIcon, KeyIcon, MonitorIcon, SparklesIcon, UserIcon } from "@overbuilt/ui";
 import type { ComponentType, ReactNode } from "react";
 import { TASKS_URL } from "../../env";
+import { PageBody, PageHeader } from "../../components/page";
 import "./home.css";
 
 /* The signed-in home: a launcher for every Overbuilt app and shortcuts into the account. */
@@ -36,15 +37,8 @@ function HomePage() {
 
   return (
     <>
-      <header className="page-header">
-        <div>
-          <h1>
-            {greeting()}
-            {firstName ? `, ${firstName}` : ""}
-          </h1>
-          <p>Signed in as {user.email}.</p>
-        </div>
-      </header>
+      <PageHeader title={`${greeting()}${firstName ? `, ${firstName}` : ""}`} description={`Signed in as ${user.email}.`} />
+      <PageBody width="narrow">
 
       <section aria-labelledby="apps-heading" className="home-section">
         <h2 id="apps-heading" className="home-section-title">
@@ -92,6 +86,7 @@ function HomePage() {
           <Shortcut to="/tokens" icon={<KeyIcon />} title="API tokens" description="Scoped access for scripts and AI agents." />
         </ul>
       </section>
+      </PageBody>
     </>
   );
 }

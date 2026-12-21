@@ -18,7 +18,7 @@ import {
 } from "@overbuilt/ui";
 import { useState, type FormEvent } from "react";
 import { accounts } from "../../api";
-import { PageHeader } from "../../components/page";
+import { PageBody, PageHeader } from "../../components/page";
 import "./profile.css";
 
 function ProfilePage() {
@@ -26,6 +26,7 @@ function ProfilePage() {
   return (
     <>
       <PageHeader title="Profile" description="How you appear across Overbuilt apps, and how you sign in." />
+      <PageBody width="narrow" settings>
       <div className="profile-summary">
         <Avatar name={user.displayName || user.email || "?"} size="xl" />
         <div style={{ minWidth: 0 }}>
@@ -48,6 +49,7 @@ function ProfilePage() {
           <CopyField value={user.id ?? ""} aria-label="Account ID" />
         </CardContent>
       </Card>
+      </PageBody>
     </>
   );
 }

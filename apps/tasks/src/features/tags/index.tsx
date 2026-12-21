@@ -1,11 +1,11 @@
 import { Link, defineFeature, useUser, type RouteProps } from "@overbuilt/runtime";
-import { PageHeader } from "@overbuilt/shell";
-import { ArrowLeftIcon, EmptyState, HashIcon, Skeleton, TagIcon } from "@overbuilt/ui";
+import { PageBody, PageHeader } from "@overbuilt/shell";
+import { ChevronRightIcon, EmptyState, HashIcon, Skeleton, TagIcon } from "@overbuilt/ui";
 import { useMemo } from "react";
 import { LoadError } from "../../components/atoms";
 import { QuickAdd } from "../../components/QuickAdd";
 import { CompletedSection, TaskList, TaskListSkeleton } from "../../components/TaskList";
-import { TaskSheet } from "../../components/TaskSheet";
+import { TaskListBody } from "../../components/TaskSheet";
 import { ListToolbar, useListOptions, useProjectLookup } from "../../components/views";
 import { groupTasks, sortCompleted } from "../../lib/grouping";
 import { useTags, useTaskList, useToday } from "../../lib/queries";
@@ -19,6 +19,7 @@ function TagsPage() {
   return (
     <>
       <PageHeader title="Tags" description="Labels that cut across projects. Add them to a task, or type #tag when you create one." />
+      <PageBody>
       {tags.isLoading ? (
         <div className="tags-grid">
           {Array.from({ length: 6 }, (_, i) => (
@@ -42,6 +43,7 @@ function TagsPage() {
           ))}
         </ul>
       )}
+      </PageBody>
     </>
   );
 }
@@ -57,13 +59,20 @@ function TagPage({ params }: RouteProps) {
   const sections = useMemo(() => groupTasks(open.data ?? [], options.groupBy, today, me.id), [open.data, options.groupBy, today, me.id]);
   return (
     <>
-      <Link to="/tags" className="tk-back">
-        <ArrowLeftIcon />
-        All tags
-      </Link>
-      <PageHeader title={<span className="tags-title">#{tag}</span>} description="Open tasks with this tag, across all your projects." />
-      <QuickAdd placeholder={`Add a task tagged #${tag}`} defaults={{ tags: [tag] }} />
+      <PageHeader
+        title={
+          <>
+            <Link to="/tags" className="page-crumb">
+              Tags
+            </Link>
+            <ChevronRightIcon className="page-crumb-sep" />
+            <span className="tags-title">#{tag}</span>
+          </>
+        }
+        description="Open tasks with this tag, across all your projects."
+      />
       <ListToolbar options={options} count={open.data?.length} />
+      <TaskListBody top={<QuickAdd placeholder={`Add a task tagged #${tag}`} defaults={{ tags: [tag] }} variant="row" />}>
       {open.isLoading ? (
         <TaskListSkeleton />
       ) : open.isError ? (
@@ -74,7 +83,7 @@ function TagPage({ params }: RouteProps) {
         <TaskList sections={sections} projectOf={projectOf} />
       )}
       {options.showDone ? <CompletedSection tasks={sortCompleted(done.data ?? [])} loading={done.isLoading} projectOf={projectOf} /> : null}
-      <TaskSheet />
+      </TaskListBody>
     </>
   );
 }

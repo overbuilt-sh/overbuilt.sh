@@ -52,26 +52,6 @@
   margin-right: auto;
 }
 
-.tk-back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  justify-self: start;
-  margin-bottom: calc(var(--space-2) * -1);
-  color: var(--muted-foreground);
-  font-size: var(--text-sm);
-  border-radius: var(--radius-xs);
-}
-
-.tk-back:hover {
-  color: var(--foreground);
-}
-
-.tk-back svg {
-  width: 1rem;
-  height: 1rem;
-}
-
 .tk-load-error {
   display: flex;
   flex-wrap: wrap;
@@ -293,26 +273,38 @@ a.tk-tag:hover {
 
 /* ---------- Sections and rows ---------- */
 
+/*
+ * Lists run edge to edge in the panel: rows are inset by --tk-gutter, and
+ * each group's heading is a band that sticks while its rows scroll by.
+ */
 .tk-list {
+  --tk-gutter: var(--space-6);
   display: grid;
-  gap: var(--space-6);
 }
 
 .tk-section {
   display: grid;
-  gap: var(--space-1);
   min-width: 0;
 }
 
 .tk-section-title {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0 var(--space-1) var(--space-1);
+  min-height: 2.25rem;
+  padding: 0 var(--tk-gutter, var(--space-6));
   border-bottom: 1px solid var(--border);
+  background: var(--subtle);
   font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: -0.005em;
+}
+
+.tk-section + .tk-section .tk-section-title {
+  border-top: 1px solid var(--border);
 }
 
 .tk-section-title[data-tone="danger"] {
@@ -356,11 +348,7 @@ a.tk-tag:hover {
 }
 
 .tk-completed {
-  margin-top: var(--space-2);
-}
-
-.tk-completed .tk-list {
-  gap: 0;
+  --tk-gutter: var(--space-6);
 }
 
 .tk-rows {
@@ -372,12 +360,17 @@ a.tk-tag:hover {
 .tk-row {
   position: relative;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-3);
-  padding: 0.625rem var(--space-2) 0.625rem var(--space-1);
+  min-height: 2.5rem;
+  padding: 0.375rem var(--space-4) 0.375rem var(--tk-gutter, var(--space-6));
   border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  border-radius: var(--radius-sm);
   transition: background-color var(--duration-fast) ease;
+}
+
+/* The open task's row stays marked while it's shown beside the list. */
+.tk-row[data-current] {
+  background: var(--accent);
 }
 
 .tk-row:last-child {
@@ -388,15 +381,13 @@ a.tk-tag:hover {
   background: var(--subtle);
 }
 
-.tk-row > .tk-check {
-  margin-top: 0.125rem;
-}
-
+/* One line: the title takes what's left, its details sit on the right. */
 .tk-row-main {
   flex: 1;
   min-width: 0;
-  display: grid;
-  gap: 0.1875rem;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
   border-radius: var(--radius-xs);
 }
 
@@ -405,7 +396,6 @@ a.tk-tag:hover {
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: var(--radius-sm);
 }
 
 .tk-row > .tk-check,
@@ -424,8 +414,13 @@ a.tk-tag:hover {
 }
 
 .tk-row-title {
+  flex: 1 1 auto;
+  min-width: 6rem;
   line-height: 1.4;
-  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tk-row[data-done] .tk-row-title {
@@ -435,13 +430,49 @@ a.tk-tag:hover {
 }
 
 .tk-row-meta {
+  flex: 0 1 auto;
   display: flex;
-  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.125rem 0.75rem;
   font-size: var(--text-xs);
   color: var(--muted-foreground);
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Phones: the details drop under the title and wrap. */
+@media (max-width: 640px) {
+  .tk-list,
+  .tk-completed {
+    --tk-gutter: var(--space-4);
+  }
+
+  .tk-row {
+    align-items: flex-start;
+    padding-right: var(--space-3);
+  }
+
+  .tk-row > .tk-check {
+    margin-top: 0.125rem;
+  }
+
+  .tk-row-main {
+    display: grid;
+    gap: 0.1875rem;
+  }
+
+  .tk-row-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .tk-row-meta {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
 }
 
 .tk-row-meta:empty {
@@ -450,6 +481,7 @@ a.tk-tag:hover {
 
 .tk-row-noassignee {
   width: 1.5rem;
+  height: 1.5rem;
   flex-shrink: 0;
 }
 
@@ -549,6 +581,42 @@ a.tk-tag:hover {
   color: var(--destructive-text);
 }
 
+/* The row variant: a quiet line pinned above a list. */
+.tk-quickadd[data-variant="row"] {
+  flex: none;
+  gap: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.tk-quickadd[data-variant="row"] .tk-quickadd-field {
+  min-height: 2.75rem;
+  padding: 0 var(--space-4) 0 var(--space-6);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.tk-quickadd[data-variant="row"] .tk-quickadd-field:focus-within {
+  background: var(--subtle);
+  box-shadow: inset 2px 0 0 var(--ring);
+}
+
+.tk-quickadd[data-variant="row"] input {
+  height: 2.75rem;
+  font-size: var(--text-sm);
+}
+
+.tk-quickadd[data-variant="row"] .tk-quickadd-hint {
+  padding: 0 var(--space-4) 0 calc(var(--space-6) + 1.125rem + var(--space-2));
+  background: var(--subtle);
+}
+
+.tk-quickadd[data-variant="row"]:focus-within .tk-quickadd-hint,
+.tk-quickadd[data-variant="row"] .tk-quickadd-hint[data-error] {
+  padding-bottom: var(--space-2);
+}
+
 .tk-quickadd[data-compact] .tk-quickadd-field {
   min-height: 2.25rem;
   box-shadow: none;
@@ -577,6 +645,79 @@ a.tk-tag:hover {
 .tk-toolbar-count {
   color: var(--muted-foreground);
   font-size: var(--text-sm);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tk-view-button {
+  position: relative;
+}
+
+.tk-view-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+.tk-viewtabs {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.tk-viewtab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 1.875rem;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.tk-viewtab:hover {
+  color: var(--foreground);
+  background: var(--accent);
+}
+
+.tk-viewtab[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+.tk-viewtab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.tk-viewtab svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+/* Lists without a pinned row still start with a little air after the bars. */
+.tk-list-col {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tk-list-col > .tk-list-scroll {
+  flex: 1;
+}
+
+.tk-list-scroll > .ob-empty,
+.tk-list-scroll > .tk-load-error {
+  margin: var(--space-10) var(--space-6);
+}
+
+.tk-list-scroll > .tk-rows {
+  padding-top: var(--space-2);
 }
 
 .tk-toolbar-controls {
@@ -602,38 +743,97 @@ a.tk-tag:hover {
 
 /* ---------- Detail ---------- */
 
-.tk-task-page {
+/*
+ * A list page: the list scrolls on its own; an open task sits beside it on
+ * wide screens (TaskListBody), so the two scroll independently.
+ */
+.tk-split {
+  flex: 1;
+  min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
+.tk-split[data-open] {
+  grid-template-columns: minmax(0, 1fr) clamp(26rem, 42%, 40rem);
+}
+
+.tk-list-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tk-pane {
+  min-height: 0;
+  display: flex;
+  border-left: 1px solid var(--border);
+  animation: tk-pane-in var(--duration) var(--ease-out);
+}
+
+@keyframes tk-pane-in {
+  from {
+    opacity: 0;
+    transform: translateX(1rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tk-pane {
+    animation: none;
+  }
+}
+
+.tk-task-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* On its own page the detail fills the panel, its content in a centred column. */
+.tk-task-page {
+  --tk-page-inset: max(var(--space-6), calc((100% - 52rem) / 2));
+}
+
+.tk-task-page .tk-detail-scroll,
+.tk-task-page .tk-composer {
+  padding-inline: var(--tk-page-inset);
+}
+
+.tk-task-page .tk-detail-bar {
+  padding-left: var(--tk-page-inset);
+}
+
+/* The detail: a bar, a body that scrolls, then the comment box pinned below. */
 .tk-detail {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.tk-detail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: var(--space-6);
   align-content: start;
-  min-width: 0;
-}
-
-.tk-detail[data-variant="sheet"] {
-  padding: 0 var(--space-6) var(--space-8);
+  padding: var(--space-5) var(--space-6) var(--space-8);
 }
 
 .tk-detail-bar {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  min-height: 3.25rem;
-}
-
-.tk-detail[data-variant="sheet"] .tk-detail-bar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  margin: 0 calc(var(--space-6) * -1);
-  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-6);
+  min-height: 3.5rem;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
   border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--background) 92%, transparent);
-  backdrop-filter: blur(8px);
 }
 
 .tk-crumbs {
@@ -923,20 +1123,60 @@ a.tk-tag:hover {
 }
 
 .tk-notes {
-  padding: var(--space-1) 0;
+  margin: 0 calc(var(--space-2) * -1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+.tk-notes[data-editable] {
+  cursor: text;
+}
+
+.tk-notes[data-editable]:hover {
+  background: var(--subtle);
+}
+
+.tk-notes[data-editable]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 0;
+}
+
+.tk-notes-hint {
+  font-size: var(--text-xs);
+}
+
+.tk-notes-input {
+  margin: 0 calc(var(--space-2) * -1);
+  padding: var(--space-1) var(--space-2);
+  width: calc(100% + var(--space-4));
+  resize: none;
+  border: 1px solid var(--ring);
+  border-radius: var(--radius-sm);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 20%, transparent);
+}
+
+.tk-notes-input:focus {
+  outline: none;
 }
 
 .tk-notes-empty {
   justify-self: stretch;
+  margin: 0 calc(var(--space-2) * -1);
   text-align: left;
-  padding: var(--space-3);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
   color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  cursor: text;
 }
 
 .tk-notes-empty:hover {
-  border-color: var(--border-strong);
+  background: var(--subtle);
   color: var(--foreground);
 }
 
@@ -1145,16 +1385,56 @@ a.tk-tag:hover {
 }
 
 .tk-composer {
+  flex: none;
   display: flex;
+  align-items: flex-end;
   gap: var(--space-3);
-  padding-top: var(--space-2);
+  padding: var(--space-3) var(--space-6) var(--space-4);
+  border-top: 1px solid var(--border);
+  background: var(--subtle);
 }
 
-.tk-composer-main {
+.tk-composer > .ob-avatar {
+  margin-bottom: 0.375rem;
+}
+
+.tk-composer-box {
   flex: 1;
   min-width: 0;
-  display: grid;
+  display: flex;
+  align-items: flex-end;
   gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+}
+
+.tk-composer-box:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 20%, transparent);
+}
+
+.tk-composer-box textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3125rem 0;
+  resize: none;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.tk-composer-box textarea:focus {
+  outline: none;
+}
+
+.tk-composer-send {
+  flex: none;
+  border-radius: 999px;
 }
 
 .tk-detail-footer {
@@ -1294,13 +1574,16 @@ a.tk-tag:hover {
     grid-template-columns: 5.5rem minmax(0, 1fr);
   }
 
-  .tk-detail[data-variant="sheet"] {
-    padding: 0 var(--space-4) var(--space-8);
+  .tk-detail-scroll {
+    padding: var(--space-4) var(--space-4) var(--space-8);
   }
 
-  .tk-detail[data-variant="sheet"] .tk-detail-bar {
-    margin: 0 calc(var(--space-4) * -1);
+  .tk-detail-bar {
     padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  }
+
+  .tk-composer {
+    padding: var(--space-3) var(--space-4);
   }
 
   .tk-title-input {
@@ -1318,4 +1601,10 @@ a.tk-tag:hover {
     overflow: hidden;
     clip-path: inset(50%);
   }
+}
+
+/* The overlay sheet hands its full height to the detail, which scrolls inside. */
+.tk-sheet .ob-sheet-panel {
+  display: flex;
+  overflow: hidden;
 }

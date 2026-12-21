@@ -10,3 +10,5 @@ export * from "./components/menu";
 export * from "./components/toast";
 export * from "./components/tabs";
 export * from "./components/inputs";
+export * from "./components/popover";
+export * from "./media";

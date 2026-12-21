@@ -1,6 +1,7 @@
 import { Link, errorMessage, errorStatus, formatDateTime, formatRelative, navigate, useQueryClient, useUser } from "@overbuilt/runtime";
 import {
   AlarmClockIcon,
+  ArrowUpIcon,
   ArrowUpRightIcon,
   Avatar,
   Button,
@@ -31,7 +32,7 @@ import {
   copyText,
   toast,
 } from "@overbuilt/ui";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { commentsApi, tasksApi } from "../api";
 import { dueState, formatDueDetail, formatMoment, fromDateTimeLocal, isISODate, localToday, snoozePresets, toDateTimeLocal } from "../lib/dates";
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, isOpen, normalizeTag, type Link as TaskLink, type Priority, type Status, type Task, type TaskDetail as Detail } from "../lib/model";
@@ -43,8 +44,8 @@ import { useToggleDone } from "./TaskList";
 
 export interface TaskDetailProps {
   taskId: string;
-  /** "sheet" inside the side panel; "page" at /tasks/:id. */
-  variant: "sheet" | "page";
+  /** "pane" beside a list, "sheet" over it on narrow screens, "page" at /tasks/:id. */
+  variant: "pane" | "sheet" | "page";
   onClose?: () => void;
   /** Where a subtask or parent opens: the sheet keeps ?task=, the page goes to /tasks/:id. */
   hrefFor: (taskId: string) => string;
@@ -96,7 +97,7 @@ function DetailSkeleton({ variant, onClose }: { variant: string; onClose: (() =>
           </Button>
         ) : null}
       </div>
-      <div style={{ display: "grid", gap: 16, padding: "8px 0" }}>
+      <div className="tk-detail-scroll">
         <Skeleton width="70%" height="1.75rem" />
         <Skeleton width="100%" height="8rem" />
         <Skeleton width="100%" height="4rem" />
@@ -105,7 +106,7 @@ function DetailSkeleton({ variant, onClose }: { variant: string; onClose: (() =>
   );
 }
 
-function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; variant: "sheet" | "page"; onClose: (() => void) | undefined; hrefFor: (id: string) => string }) {
+function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; variant: TaskDetailProps["variant"]; onClose: (() => void) | undefined; hrefFor: (id: string) => string }) {
   const { task, subtasks, project } = detail;
   const queryClient = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -147,7 +148,7 @@ function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; var
         </nav>
         <div className="tk-detail-actions">
           {isOpen(task) ? <SnoozeMenu task={task} onPatch={(p) => patch.mutate(p)} /> : null}
-          {variant === "sheet" ? (
+          {variant !== "page" ? (
             <Link to={`/tasks/${task.id}`} className="ob-button" data-variant="ghost" data-size="icon-sm" aria-label="Open as a page" title="Open as a page">
               <ArrowUpRightIcon />
             </Link>
@@ -177,6 +178,7 @@ function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; var
         </div>
       </div>
 
+      <div className="tk-detail-scroll">
       <div className="tk-detail-title">
         <TaskCheck done={shownDone(task)} priority={task.priority} title={task.title} onToggle={() => toggle(task)} size="lg" />
         <TitleEditor key={task.id} task={task} onSave={(title) => patch.mutate({ title })} />
@@ -198,6 +200,9 @@ function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; var
         Created by {task.createdBy.name} {formatRelative(task.createdAt)} · Updated {formatRelative(task.updatedAt)}
         {task.completedAt ? ` · Completed ${formatDateTime(task.completedAt)}` : ""}
       </p>
+      </div>
+
+      <CommentComposer taskId={task.id} />
 
       <ConfirmDialog
         open={confirmDelete}
@@ -510,15 +515,30 @@ function SnoozeMenu({ task, onPatch }: { task: Task; onPatch: (patch: TaskPatch)
 
 /* ---------- Notes ---------- */
 
+/**
+ * Notes read as text; clicking them (anywhere but a link) edits them in
+ * place. Clicking away saves, Escape puts them back as they were.
+ */
 function NotesSection({ task, onSave }: { task: Task; onSave: (notes: string) => Promise<unknown> }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(task.notes);
   const [saving, setSaving] = useState(false);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const label = `notes-${task.id}`;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "0";
+    el.style.height = `${Math.max(el.scrollHeight, 96)}px`;
+  }, [draft, editing]);
+
   const start = () => {
     setDraft(task.notes);
     setEditing(true);
   };
   const save = async () => {
+    if (draft === task.notes) return setEditing(false);
     setSaving(true);
     try {
       await onSave(draft);
@@ -529,42 +549,57 @@ function NotesSection({ task, onSave }: { task: Task; onSave: (notes: string) =>
       setSaving(false);
     }
   };
+  const clickRead = (e: MouseEvent<HTMLDivElement>) => {
+    // Follow links, and let people select text without starting an edit.
+    if ((e.target as HTMLElement).closest("a") || window.getSelection()?.toString()) return;
+    start();
+  };
+
   return (
-    <section className="tk-detail-section" aria-labelledby={`notes-${task.id}`}>
+    <section className="tk-detail-section" aria-labelledby={label}>
       <div className="tk-detail-section-head">
-        <h3 id={`notes-${task.id}`}>Notes</h3>
-        {!editing && task.notes ? (
-          <Button variant="ghost" size="sm" onClick={start}>
-            <PencilIcon />
-            Edit
-          </Button>
-        ) : null}
+        <h3 id={label}>Notes</h3>
+        {editing ? <span className="tk-quiet tk-notes-hint">{saving ? "Saving…" : "Markdown · saves when you click away · Esc to cancel"}</span> : null}
       </div>
       {editing ? (
-        <div className="tk-notes-editor">
-          <MarkdownEditor
-            value={draft}
-            onChange={setDraft}
-            label="Notes"
-            placeholder="Add details, checklists or context. Markdown works."
-            rows={8}
-            autoFocus
-            maxLength={20000}
-            onSubmit={() => void save()}
-            onCancel={() => setEditing(false)}
-          />
-          <div className="tk-editor-actions">
-            <span className="tk-quiet">Markdown supported · ⌘Enter to save</span>
-            <Button variant="outline" size="sm" onClick={() => setEditing(false)} disabled={saving}>
-              Cancel
-            </Button>
-            <Button size="sm" onClick={() => void save()} loading={saving}>
-              Save notes
-            </Button>
-          </div>
-        </div>
+        <textarea
+          ref={ref}
+          className="tk-notes-input"
+          value={draft}
+          aria-labelledby={label}
+          placeholder="Add details, checklists or context. Markdown works."
+          maxLength={20000}
+          autoFocus
+          onChange={(e) => setDraft(e.currentTarget.value)}
+          onBlur={() => void save()}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              setDraft(task.notes);
+              setEditing(false);
+            } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
+        />
       ) : task.notes ? (
-        <Markdown source={task.notes} className="tk-notes" />
+        <div
+          className="tk-notes"
+          data-editable=""
+          tabIndex={0}
+          title="Click to edit"
+          onClick={clickRead}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && e.target === e.currentTarget) {
+              e.preventDefault();
+              start();
+            }
+          }}
+        >
+          <Markdown source={task.notes} />
+        </div>
       ) : (
         <button type="button" className="tk-notes-empty" onClick={start}>
           Add notes…
@@ -746,9 +781,8 @@ function Discussion({ task }: { task: Task }) {
                   ))}
                 </ol>
               ) : (
-                <p className="tk-quiet">No comments yet. Start the conversation.</p>
+                <p className="tk-quiet">No comments yet. Start the conversation below.</p>
               )}
-              <CommentComposer taskId={task.id} />
             </>
           )}
         </TabsContent>
@@ -871,32 +905,53 @@ function CommentItem({ comment }: { comment: { id: string; author: { id: string;
   );
 }
 
+/** Pinned under the panel: a box that grows as you type, with a send arrow. */
 function CommentComposer({ taskId }: { taskId: string }) {
   const me = useUser();
   const [body, setBody] = useState("");
-  const [key, setKey] = useState(0);
+  const ref = useRef<HTMLTextAreaElement>(null);
   const add = useTasksMutation((text: string) => commentsApi.addComment({ id: taskId, body: text }), {
     errorTitle: "Couldn't post the comment",
-    onSuccess: () => {
-      setBody("");
-      setKey((k) => k + 1);
-    },
+    onSuccess: () => setBody(""),
   });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "0";
+    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+  }, [body]);
   const submit = () => {
     if (body.trim() && !add.isPending) add.mutate(body.trim());
   };
   return (
-    <div className="tk-composer">
+    <form
+      className="tk-composer"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
       <Avatar name={me.displayName || me.email || "You"} size="sm" />
-      <div className="tk-composer-main">
-        <MarkdownEditor key={key} value={body} onChange={setBody} label="Write a comment" placeholder="Write a comment…" rows={3} onSubmit={submit} maxLength={10000} />
-        <div className="tk-editor-actions">
-          <span className="tk-quiet">Markdown supported · ⌘Enter to send</span>
-          <Button size="sm" onClick={submit} disabled={!body.trim()} loading={add.isPending}>
-            Comment
-          </Button>
-        </div>
+      <div className="tk-composer-box">
+        <textarea
+          ref={ref}
+          value={body}
+          rows={1}
+          maxLength={10000}
+          aria-label="Write a comment"
+          placeholder="Write a comment…"
+          onChange={(e) => setBody(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+        />
+        <Button type="submit" size="icon-sm" className="tk-composer-send" aria-label="Send comment" title="Send (⌘Enter)" disabled={!body.trim()} loading={add.isPending}>
+          <ArrowUpIcon />
+        </Button>
       </div>
-    </div>
+    </form>
   );
 }

@@ -1,5 +1,5 @@
 import { Link, defineFeature, errorMessage, useQueryClient, useUser } from "@overbuilt/runtime";
-import { PageHeader } from "@overbuilt/shell";
+import { PageBody, PageHeader } from "@overbuilt/shell";
 import {
   ArchiveIcon,
   Button,
@@ -239,12 +239,13 @@ function ProjectsPage() {
         title="Projects"
         description="Lists of tasks you keep to yourself or share with others."
         actions={
-          <Button onClick={() => setCreating(true)}>
+          <Button size="sm" onClick={() => setCreating(true)}>
             <PlusIcon />
             New project
           </Button>
         }
       />
+      <PageBody>
       {archivedCount > 0 ? <Switch label={`Show archived (${archivedCount})`} checked={showArchived} onCheckedChange={setShowArchived} /> : null}
       {projects.isLoading ? (
         <div className="proj-grid">
@@ -292,6 +293,7 @@ function ProjectsPage() {
           ))}
         </ul>
       )}
+      </PageBody>
       <ProjectDialog open={creating} onOpenChange={setCreating} />
     </>
   );

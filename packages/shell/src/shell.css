@@ -99,21 +99,25 @@ main:focus {
 
 /* ---------- App layout ---------- */
 
+/*
+ * The sidebar sits on the page; the content is a raised panel beside it.
+ * Pages lay themselves out in the panel: a header bar, an optional toolbar,
+ * then a body that scrolls (see "Page building blocks" below).
+ */
 .shell-app {
   --sidebar-w: 16rem;
-  min-height: 100dvh;
+  height: 100dvh;
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   grid-template-areas: "sidebar main";
+  background: var(--subtle);
+  overflow: hidden;
 }
 
 .shell-sidebar {
   grid-area: sidebar;
-  position: sticky;
-  top: 0;
   height: 100dvh;
-  border-right: 1px solid var(--border);
-  background: var(--subtle);
+  min-height: 0;
 }
 
 .shell-sidebar-inner {
@@ -282,19 +286,32 @@ main:focus {
 .shell-main {
   grid-area: main;
   min-width: 0;
+  min-height: 0;
+  margin: var(--space-2) var(--space-2) var(--space-2) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--background);
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .shell-content {
-  max-width: var(--shell-content-w, 60rem);
-  margin: 0 auto;
-  padding: var(--space-8) var(--space-8) var(--space-12);
-  display: grid;
-  gap: var(--space-6);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .shell-banners {
   display: grid;
   gap: var(--space-3);
+  padding: var(--space-3) var(--space-6) 0;
+}
+
+.shell-banners:empty {
+  display: none;
 }
 
 .shell-topbar {
@@ -308,8 +325,16 @@ main:focus {
 @media (max-width: 899px) {
   .shell-app {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas: "topbar" "main";
+    background: var(--background);
+  }
+
+  .shell-main {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
 
   .shell-sidebar {
@@ -378,9 +403,6 @@ main:focus {
     z-index: 1;
   }
 
-  .shell-content {
-    padding: var(--space-6) var(--space-4) var(--space-10);
-  }
 }
 
 @keyframes shell-drawer-in {
@@ -391,28 +413,252 @@ main:focus {
 
 /* ---------- Page building blocks used by features ---------- */
 
+/* The header bar: title and a one-line description on the left, actions on the right. */
 .page-header {
+  flex: none;
   display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-4);
-  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3.5rem;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-6);
+  border-bottom: 1px solid var(--border);
+}
+
+.page-header-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
 }
 
 .page-header h1 {
-  font-size: var(--text-2xl);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--text-lg);
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
-.page-header p {
-  margin-top: var(--space-1);
+.page-header-description {
+  min-width: 0;
   color: var(--muted-foreground);
-  max-width: 40rem;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .page-header-actions {
+  flex: none;
   display: flex;
+  align-items: center;
   gap: var(--space-2);
-  flex-wrap: wrap;
+}
+
+/* The toolbar: views on the left, how the content is shown on the right. */
+.page-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  padding: var(--space-1) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Views scroll sideways if they run out of room; the options on the right stay put (and their popovers aren't clipped). */
+.page-toolbar > :first-child {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.page-toolbar-spacer {
+  flex: 1;
+}
+
+/* The body scrolls on its own, so the header and toolbar stay put. */
+.page-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.page-body-inner {
+  display: grid;
+  gap: var(--space-6);
+  align-content: start;
+  max-width: 72rem;
+  padding: var(--space-6) var(--space-6) var(--space-12);
+}
+
+.page-body[data-width="narrow"] .page-body-inner {
+  max-width: 56rem;
+}
+
+.page-body[data-flush] .page-body-inner {
+  max-width: none;
+  padding: 0;
+  gap: 0;
+}
+
+/* A breadcrumb in a page title: the parent page, a chevron, then this page. */
+.page-crumb {
+  color: var(--muted-foreground);
+  font-weight: 500;
+  border-radius: var(--radius-xs);
+}
+
+.page-crumb:hover {
+  color: var(--foreground);
+}
+
+.page-crumb-sep {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+/*
+ * A settings body turns each card into a section row: the card's header on
+ * the left, its content and footer on the right, rows divided by a rule.
+ */
+.page-body[data-settings] .page-body-inner {
+  gap: 0;
+}
+
+.page-body[data-settings] .ob-card {
+  display: grid;
+  grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
+  grid-auto-rows: auto;
+  align-content: start;
+  column-gap: var(--space-10);
+  padding: var(--space-6) 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.page-body[data-settings] .ob-card:first-child {
+  padding-top: 0;
+}
+
+.page-body[data-settings] .ob-card:last-child {
+  border-bottom: 0;
+}
+
+.page-body[data-settings] .ob-card > form {
+  display: contents;
+}
+
+.page-body[data-settings] .ob-card-header {
+  grid-column: 1;
+  grid-row: 1 / span 3;
+  align-self: start;
+  padding: 0;
+}
+
+.page-body[data-settings] .ob-card-content,
+.page-body[data-settings] .ob-card-footer {
+  grid-column: 2;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.page-body[data-settings] .ob-card-footer {
+  margin-top: var(--space-4);
+  justify-content: flex-start;
+}
+
+.page-body[data-settings] .ob-card-footer[data-align="between"] {
+  justify-content: flex-start;
+  gap: var(--space-4);
+}
+
+/* A card that is only a header and a footer keeps the footer beside the header. */
+.page-body[data-settings] .ob-card-header + div:empty {
+  display: none;
+}
+
+.page-body[data-settings] .ob-card-header + div:empty + .ob-card-footer {
+  margin-top: 0;
+}
+
+@media (max-width: 899px) {
+  .page-body[data-settings] .ob-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-body[data-settings] .ob-card-header {
+    grid-row: auto;
+    margin-bottom: var(--space-4);
+  }
+
+  .page-body[data-settings] .ob-card-content,
+  .page-body[data-settings] .ob-card-footer {
+    grid-column: 1;
+  }
+}
+
+/* Settings: a label column and a controls column, one section per row. */
+.page-section {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+  gap: var(--space-4) var(--space-8);
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid var(--border);
+}
+
+.page-section:last-child {
+  border-bottom: 0;
+}
+
+.page-section-head h2 {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.page-section-head p {
+  margin-top: var(--space-1);
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.page-section-body {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.page-section[data-wide] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 899px) {
+  .page-header {
+    padding-left: var(--space-4);
+  }
+
+  .page-header-description {
+    display: none;
+  }
+
+  .page-body-inner {
+    padding: var(--space-4) var(--space-4) var(--space-10);
+  }
+
+  .page-section {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .auth-card {

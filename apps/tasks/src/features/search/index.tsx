@@ -1,11 +1,11 @@
 import { Link, defineFeature, setSearchParams, useSearchParams } from "@overbuilt/runtime";
 import { PageHeader } from "@overbuilt/shell";
-import { Button, EmptyState, HashIcon, SearchIcon, Switch, XIcon } from "@overbuilt/ui";
+import { Button, EmptyState, HashIcon, SearchIcon, XIcon } from "@overbuilt/ui";
 import { useEffect, useMemo, useState } from "react";
 import { LoadError } from "../../components/atoms";
 import { TaskList, TaskListSkeleton } from "../../components/TaskList";
-import { TaskSheet } from "../../components/TaskSheet";
-import { useProjectLookup } from "../../components/views";
+import { TaskListBody } from "../../components/TaskSheet";
+import { ListToolbar, useProjectLookup } from "../../components/views";
 import { sortPressing } from "../../lib/grouping";
 import { isOpen, normalizeTag } from "../../lib/model";
 import { useTags, useTaskList } from "../../lib/queries";
@@ -50,6 +50,22 @@ function SearchPage() {
   return (
     <>
       <PageHeader title="Search" description="Find tasks by words in their title or notes, across all your projects." />
+      <ListToolbar
+        tabs={
+          <div className="tk-viewtabs" role="group" aria-label="Filters">
+            <button type="button" className="tk-viewtab" aria-pressed={mine} onClick={() => setSearchParams({ mine: mine ? null : "1" })}>
+              Assigned to me
+            </button>
+            <button type="button" className="tk-viewtab" aria-pressed={all} onClick={() => setSearchParams({ all: all ? null : "1" })}>
+              Include completed
+            </button>
+          </div>
+        }
+        count={enabled && results.data ? tasks.length : undefined}
+        noun={tasks.length === 200 ? "(first 200)" : tasks.length === 1 ? "match" : "matches"}
+      />
+      <TaskListBody
+        top={
       <form
         role="search"
         className="search-form"
@@ -84,11 +100,9 @@ function SearchPage() {
             </Button>
           ) : null}
         </div>
-        <div className="search-filters">
-          <Switch label="Assigned to me" checked={mine} onCheckedChange={(on) => setSearchParams({ mine: on ? "1" : null })} />
-          <Switch label="Include completed" checked={all} onCheckedChange={(on) => setSearchParams({ all: on ? "1" : null })} />
-        </div>
       </form>
+        }
+      >
       {tagMatches.length > 0 ? (
         <div className="search-tags" aria-label="Matching tags">
           <span className="tk-quiet">Tags</span>
@@ -114,14 +128,9 @@ function SearchPage() {
           description={all ? "Try other words." : "Try other words, or include completed tasks."}
         />
       ) : (
-        <>
-          <p className="tk-quiet" aria-live="polite">
-            {tasks.length === 200 ? "Showing the first 200 matches" : `${tasks.length} match${tasks.length === 1 ? "" : "es"}`}
-          </p>
-          <TaskList sections={[{ id: "results", label: "", tasks }]} projectOf={projectOf} />
-        </>
+        <TaskList sections={[{ id: "results", label: "", tasks }]} projectOf={projectOf} />
       )}
-      <TaskSheet />
+      </TaskListBody>
     </>
   );
 }

@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { homeApi } from "../../api";
 import { LoadError } from "../../components/atoms";
 import { Markdown } from "../../components/Markdown";
-import { TaskSheet } from "../../components/TaskSheet";
+import { TaskListBody } from "../../components/TaskSheet";
+import { ListToolbar, ViewTabs } from "../../components/views";
 import type { Notification } from "../../lib/model";
 import { TASKS_KEY, useNotifications, useTasksMutation } from "../../lib/queries";
 import "./notifications.css";
@@ -70,13 +71,20 @@ function NotificationsPage() {
           </Button>
         }
       />
-      <div className="notif-filter" role="group" aria-label="Show">
-        {(["all", "unread"] as const).map((f) => (
-          <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
-            {f === "all" ? "All" : `Unread${unread ? ` (${unread})` : ""}`}
-          </button>
-        ))}
-      </div>
+      <ListToolbar
+        tabs={
+          <ViewTabs
+            label="Show"
+            value={filter}
+            onChange={setFilter}
+            tabs={[
+              { value: "all", label: "All" },
+              { value: "unread", label: `Unread${unread ? ` (${unread})` : ""}` },
+            ]}
+          />
+        }
+      />
+      <TaskListBody>
       {notifications.isLoading ? (
         <div className="notif-list">
           {Array.from({ length: 4 }, (_, i) => (
@@ -98,7 +106,7 @@ function NotificationsPage() {
           ))}
         </ul>
       )}
-      <TaskSheet />
+      </TaskListBody>
     </>
   );
 }
