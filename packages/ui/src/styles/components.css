@@ -1077,6 +1077,56 @@ h1.ob-card-title {
   color: currentColor;
 }
 
+/* A label and a segmented row of icon choices, on one line. */
+.ob-menu-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 2rem;
+  padding: 0.25rem 0.25rem 0.25rem var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.ob-menu-choice-options {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+}
+
+.ob-menu-choice-option {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.5rem;
+  border-radius: var(--radius-xs);
+  color: var(--muted-foreground);
+  outline: none;
+  cursor: pointer;
+}
+
+.ob-menu-choice-option svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.ob-menu-choice-option:hover,
+.ob-menu-choice-option:focus-visible {
+  color: var(--foreground);
+}
+
+.ob-menu-choice-option:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.ob-menu-choice-option[aria-checked="true"] {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: var(--shadow-xs);
+}
+
 .ob-menu-item[aria-disabled="true"] {
   opacity: 0.5;
   pointer-events: none;

@@ -240,6 +240,7 @@ impl Mailer for KitMailer {
                 to: mail.to.to_string(),
                 subject: mail.subject,
                 text: mail.text,
+                html: mail.html,
             })
             .await
     }

@@ -275,14 +275,18 @@ impl Projects {
                 now,
             ))
             .await?;
-        let message = kit::mail::Message {
-            to: invitation.email.clone(),
-            subject: format!("{} invited you to “{}” on Overbuilt Tasks", actor.display_name, project.name),
-            text: format!(
-                "{} ({}) invited you to the project “{}” on Overbuilt Tasks.\n\nSign in with this email address to accept:\n{}/invitations\n\nIf you don't know them, ignore this email.",
-                actor.display_name, actor.email, project.name, self.app_url
-            ),
-        };
+        let message = kit::mail::Template::new(format!("{} invited you to {}", actor.display_name, project.name))
+            .text(format!(
+                "{} ({}) invited you to the project “{}” on Overbuilt Tasks.",
+                actor.display_name, actor.email, project.name
+            ))
+            .text("Sign in with this email address to accept. If you don't have an account yet, signing up with it works too.")
+            .button("View the invitation", format!("{}/invitations", self.app_url))
+            .note("If you don't know them, you can ignore this email.")
+            .message(
+                invitation.email.clone(),
+                format!("{} invited you to “{}” on Overbuilt Tasks", actor.display_name, project.name),
+            );
         if let Err(error) = self.mailer.send(message).await {
             // The invitation stands; they'll see it when they sign in.
             tracing::warn!(%error, "couldn't email an invitation");
