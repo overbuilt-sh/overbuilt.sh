@@ -34,11 +34,16 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
 export const PRIORITY_RANK: Record<Priority, number> = { none: 0, low: 1, medium: 2, high: 3, urgent: 4 };
 
 export const COLORS = ["gray", "red", "orange", "amber", "green", "teal", "blue", "indigo", "violet", "pink"] as const;
-export type ProjectColor = (typeof COLORS)[number];
+/** A palette color, or a custom one as #rrggbb. */
+export type ProjectColor = (typeof COLORS)[number] | `#${string}`;
+
+export function isCustomColor(color: string): color is `#${string}` {
+  return /^#[0-9a-f]{6}$/i.test(color);
+}
 
 /** A color for a new project: the first one no project uses yet (gray last), else the least used. */
 export function nextColor(used: readonly ProjectColor[]): ProjectColor {
-  const order = [...COLORS.filter((c) => c !== "gray"), "gray" as const];
+  const order: ProjectColor[] = [...COLORS.filter((c) => c !== "gray"), "gray"];
   const count = (c: ProjectColor) => used.filter((u) => u === c).length;
   return order.reduce((best, c) => (count(c) < count(best) ? c : best), order[0]!);
 }
@@ -232,7 +237,7 @@ export function project(p: api.Project): Project {
     id: p.id ?? "",
     name: p.name ?? "",
     description: p.description ?? "",
-    color: oneOf(COLORS, p.color, "gray"),
+    color: isCustomColor(p.color ?? "") ? (p.color!.toLowerCase() as ProjectColor) : oneOf(COLORS, p.color, "gray"),
     isInbox: p.isInbox ?? false,
     role: p.role === "owner" ? "owner" : "member",
     memberCount: p.memberCount ?? 1,

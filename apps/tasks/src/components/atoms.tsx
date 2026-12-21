@@ -1,13 +1,18 @@
 import { Link, errorMessage } from "@overbuilt/runtime";
 import { Avatar, CheckIcon, FlagIcon, InboxIcon, cx } from "@overbuilt/ui";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { describeDue, dueState, formatDue } from "../lib/dates";
-import { PRIORITY_LABELS, STATUS_LABELS, type Person, type Priority, type Project, type ProjectColor, type Status } from "../lib/model";
+import { PRIORITY_LABELS, STATUS_LABELS, isCustomColor, type Person, type Priority, type Project, type ProjectColor, type Status } from "../lib/model";
 
 /* The small pieces every task screen shares. Styled by tasks.css. */
 
+/** Paints an element in a project's color (as --c): the palette's by name, a custom one as is. */
+export function colorProps(color: ProjectColor): { "data-color"?: string; style?: CSSProperties } {
+  return isCustomColor(color) ? { style: { "--c": color } as CSSProperties } : { "data-color": color };
+}
+
 export function ProjectDot({ color, className }: { color: ProjectColor; className?: string }) {
-  return <span className={cx("tk-dot", className)} data-color={color} aria-hidden="true" />;
+  return <span className={cx("tk-dot", className)} {...colorProps(color)} aria-hidden="true" />;
 }
 
 /** A project's name with its color, or the inbox icon. Links to the project unless `link` is false. */

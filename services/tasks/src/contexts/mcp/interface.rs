@@ -839,6 +839,12 @@ fn tools() -> Value {
         json!({ "type": "string", "maxLength": max,
             "description": "GitHub-flavored Markdown: headings, bold, italic, ~~strikethrough~~, links, `code`, code blocks, quotes, lists, - [ ] checklists and tables. Images aren't shown." })
     };
+    let color = json!({ "type": "string",
+        "description": "A palette name (gray, red, orange, amber, green, teal, blue, indigo, violet, pink) or any color as #rrggbb.",
+        "anyOf": [
+            { "enum": ["gray", "red", "orange", "amber", "green", "teal", "blue", "indigo", "violet", "pink"] },
+            { "pattern": "^#[0-9a-fA-F]{6}$" },
+        ] });
     let object = |properties: Value, required: &[&str]| json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false });
     json!([
         { "name": "whoami", "title": "Who am I", "description": "The signed-in person's name, email and id.",
@@ -852,7 +858,7 @@ fn tools() -> Value {
         { "name": "create_project", "title": "Create a project", "description": "Creates a project owned by the user, at the top level or in one of their workspaces.",
           "inputSchema": object(json!({
               "name": { "type": "string", "maxLength": 80 }, "description": { "type": "string" },
-              "color": { "type": "string", "enum": ["gray", "red", "orange", "amber", "green", "teal", "blue", "indigo", "violet", "pink"] },
+              "color": color.clone(),
               "workspace_id": { "type": "string", "description": "Create it in this workspace." },
           }), &["name"]), "annotations": write },
         { "name": "list_workspaces", "title": "List workspaces",
@@ -884,7 +890,7 @@ fn tools() -> Value {
           "description": "Renames a project, or changes its description or color, or archives it (archived: true) or restores it (false). Fields left out stay. Only its owner can archive it.",
           "inputSchema": object(json!({
               "project_id": id("project"), "name": { "type": "string", "maxLength": 80 }, "description": { "type": "string" },
-              "color": { "type": "string", "enum": ["gray", "red", "orange", "amber", "green", "teal", "blue", "indigo", "violet", "pink"] }, "archived": { "type": "boolean" },
+              "color": color.clone(), "archived": { "type": "boolean" },
           }), &["project_id"]), "annotations": write },
         { "name": "invite_to_project", "title": "Invite someone to a project",
           "description": "Emails an invitation to work in one project. Confirm the address with the user first. To share several projects, prefer a workspace.",

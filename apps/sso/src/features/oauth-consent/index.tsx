@@ -2,7 +2,7 @@ import type { AuthorizationRequest, Permission } from "@contracts/identity/v1/ty
 import type { Project } from "@contracts/tasks/v1/types";
 import { defineFeature, errorMessage, errorStatus, useQuery, useSearchParams, useUser } from "@overbuilt/runtime";
 import { Alert, AlertCircleIcon, Button, Checkbox, ClockIcon, ShieldIcon, Skeleton, Switch, buttonProps } from "@overbuilt/ui";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { oauth, projects as projectsApi, tokens } from "../../api";
 import { AuthCard } from "../../components/page";
 import { groupPermissions } from "../api-tokens/policy";
@@ -221,7 +221,12 @@ function ProjectChoice({ scope, onChange }: { scope: ProjectScope; onChange: (sc
                 key={p.id}
                 label={
                   <span className="consent-project">
-                    <span className="consent-dot" data-color={p.color} aria-hidden="true" />
+                    <span
+                      className="consent-dot"
+                      data-color={p.color}
+                      style={/^#[0-9a-f]{6}$/i.test(p.color ?? "") ? ({ "--project-color": p.color } as CSSProperties) : undefined}
+                      aria-hidden="true"
+                    />
                     {p.name}
                   </span>
                 }
