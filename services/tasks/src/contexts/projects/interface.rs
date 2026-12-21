@@ -161,6 +161,23 @@ pub async fn remove_workspace_member(app: &App, actor: &Actor, workspace: Worksp
     Ok(())
 }
 
+/// Deletes a workspace; its projects move back to the top level. Members lose
+/// access to them (unless they were invited to one), so their assignments
+/// there go too, as when someone leaves a project.
+pub async fn delete_workspace(app: &App, actor: &Actor, id: WorkspaceId) -> Result<()> {
+    let projects = app.projects.workspace_projects(id).await?;
+    let members = app.projects.workspace_detail(actor, id).await?.members;
+    app.projects.delete_workspace(actor, id).await?;
+    for project in projects {
+        for member in &members {
+            if !app.projects.is_member(project, member.user).await? {
+                app.tasks.unassign(project, member.user).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn workspace_dto(view: &WorkspaceView) -> WorkspaceDto {
     WorkspaceDto {
         id: view.workspace.id.to_string(),
@@ -405,19 +422,7 @@ impl WorkspacesApi for Http {
         request: WorkspaceIdRequest,
     ) -> Result<Accepted, WorkspacesDeleteWorkspaceServerError> {
         let actor = self.app.actor(&context.headers).await?;
-        let id = workspace_id(&request.id)?;
-        // Members lose access to its projects (unless they were invited to one),
-        // so their assignments there go too, as when someone leaves a project.
-        let projects = self.app.projects.workspace_projects(id).await?;
-        let members = self.app.projects.workspace_detail(&actor, id).await?.members;
-        self.app.projects.delete_workspace(&actor, id).await?;
-        for project in projects {
-            for member in &members {
-                if !self.app.projects.is_member(project, member.user).await? {
-                    self.app.tasks.unassign(project, member.user).await?;
-                }
-            }
-        }
+        delete_workspace(&self.app, &actor, workspace_id(&request.id)?).await?;
         Ok(Accepted { accepted: true })
     }
 

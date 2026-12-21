@@ -918,6 +918,22 @@ async fn mcp_manages_workspaces_and_their_members() {
     .await;
     let detail = tool("get_workspace", json!({ "workspace_id": workspace_id })).await;
     assert_eq!(array(&detail, "members").len(), 1);
+
+    // Deleting the workspace keeps its projects, at the top level; deleting a project removes it.
+    let project = tool("create_project", json!({ "name": "Brand", "workspace_id": workspace_id })).await;
+    let project_id = project["id"].as_str().unwrap().to_owned();
+    tool("delete_workspace", json!({ "workspace_id": workspace_id })).await;
+    assert!(array(&tool("list_workspaces", json!({})).await, "workspaces").is_empty());
+    let projects = tool("list_projects", json!({})).await;
+    let brand = array(&projects, "projects")
+        .iter()
+        .find(|p| p["id"] == project_id)
+        .cloned()
+        .unwrap();
+    assert!(brand["workspace_id"].is_null(), "{brand}");
+    tool("delete_project", json!({ "project_id": project_id })).await;
+    let projects = tool("list_projects", json!({})).await;
+    assert!(!array(&projects, "projects").iter().any(|p| p["id"] == project_id));
 }
 
 #[tokio::test]

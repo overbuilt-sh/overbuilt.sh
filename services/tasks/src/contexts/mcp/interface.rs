@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use crate::App;
 use crate::contexts::comments::comment_dto;
 use crate::contexts::projects::application::ProjectChanges;
-use crate::contexts::projects::{project_dtos, remove_workspace_member, workspace_detail_dto, workspace_dto};
+use crate::contexts::projects::{delete_workspace, project_dtos, remove_workspace_member, workspace_detail_dto, workspace_dto};
 use crate::contexts::tasks::application::{Link, TaskChanges};
 use crate::contexts::tasks::{ListFilters, list, new_task, task_dtos, task_id};
 use crate::http::{id, parse_date, parse_timestamp};
@@ -194,7 +194,8 @@ fn initialize(params: &Value) -> Value {
             Everyone in a workspace can see and work in all of its projects, including ones added later, so putting a project in a workspace shares it with them. \
             A project shared with someone on its own shows at their top level. \
             When the user names a workspace, create projects there (create_project with workspace_id) and file existing ones with move_project; create_workspace makes a new one. \
-            get_workspace lists its members; its owner can invite_to_workspace by email, cancel_workspace_invitation and remove_workspace_member, and rename_workspace. \
+            get_workspace lists its members; its owner can invite_to_workspace by email, cancel_workspace_invitation and remove_workspace_member, rename_workspace and delete_workspace. \
+            A project's owner can delete_project, which deletes its tasks too; confirm deletions with the user first. \
             Only a project's owner can move it, and only into a workspace they're in. \
             \n\nTasks without a project go to the user's inbox. Notes and comments are GitHub-flavored Markdown. Statuses: todo, in_progress, waiting, done, cancelled. \
             Priorities: none, low, medium, high, urgent. Dates are YYYY-MM-DD; times are RFC 3339 in UTC.",
@@ -280,6 +281,12 @@ struct WorkspaceMemberArgs {
 struct WorkspaceInvitationArgs {
     workspace_id: String,
     invitation_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectArgs {
+    project_id: String,
 }
 
 #[derive(Deserialize)]
@@ -456,6 +463,16 @@ impl Mcp {
                 let user = id(&user_id, UserId::parse, "member")?;
                 remove_workspace_member(app, actor, workspace, user).await?;
                 json!({ "removed": true })
+            }
+            "delete_project" => {
+                let ProjectArgs { project_id } = args(arguments)?;
+                app.projects.delete(actor, id(&project_id, ProjectId::parse, "project")?).await?;
+                json!({ "deleted": true })
+            }
+            "delete_workspace" => {
+                let WorkspaceArgs { workspace_id } = args(arguments)?;
+                delete_workspace(app, actor, id(&workspace_id, WorkspaceId::parse, "workspace")?).await?;
+                json!({ "deleted": true })
             }
             "move_project" => {
                 let MoveProjectArgs { project_id, workspace_id } = args(arguments)?;
@@ -666,6 +683,14 @@ fn tools() -> Value {
         { "name": "remove_workspace_member", "title": "Remove someone from a workspace",
           "description": "The owner removes a member; anyone else can pass their own id (from whoami) to leave. They lose access to its projects unless one was shared with them directly, and are unassigned from tasks there.",
           "inputSchema": object(json!({ "workspace_id": id("workspace"), "user_id": id("member") }), &["workspace_id", "user_id"]),
+          "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
+        { "name": "delete_project", "title": "Delete a project",
+          "description": "Deletes a project with all its tasks, subtasks and comments, for good. Only its owner can; the inbox can't be deleted. Confirm with the user first, naming the project.",
+          "inputSchema": object(json!({ "project_id": id("project") }), &["project_id"]),
+          "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
+        { "name": "delete_workspace", "title": "Delete a workspace",
+          "description": "Deletes a workspace. Its projects aren't deleted: they move back to the top level, and members lose access to them unless shared directly. Only its owner can. Confirm with the user first.",
+          "inputSchema": object(json!({ "workspace_id": id("workspace") }), &["workspace_id"]),
           "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
         { "name": "move_project", "title": "Move a project to a workspace",
           "description": "Puts a project the user owns in one of their workspaces, which shares it with everyone there. A null workspace_id moves it back to the top level.",
