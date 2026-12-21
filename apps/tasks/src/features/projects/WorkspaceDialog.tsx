@@ -42,7 +42,7 @@ export function WorkspaceDialog({ open, onOpenChange, workspace }: { open: boole
     >
       <form onSubmit={submit} noValidate className="proj-form">
         <Field label="Name" error={error} required>
-          <Input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} autoFocus placeholder="e.g. Acme" />
+          <Input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} autoFocus />
         </Field>
         <div className="proj-form-actions">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={save.isPending}>

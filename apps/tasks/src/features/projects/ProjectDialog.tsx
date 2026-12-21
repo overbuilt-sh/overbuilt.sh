@@ -74,7 +74,7 @@ export function ProjectDialog({
     >
       <form onSubmit={submit} noValidate className="proj-form" id="project-form">
         <Field label="Name" error={error} required>
-          <Input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} autoFocus placeholder="e.g. Website relaunch" />
+          <Input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} autoFocus />
         </Field>
         <Field label="Description" optional>
           <Textarea value={description} onChange={(e) => setDescription(e.currentTarget.value)} maxLength={2000} rows={3} placeholder="What's this project about?" />

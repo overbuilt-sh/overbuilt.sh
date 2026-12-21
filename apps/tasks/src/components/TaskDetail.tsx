@@ -1,10 +1,11 @@
-import { Link, errorMessage, errorStatus, formatDateTime, formatRelative, navigate, useQueryClient, useUser } from "@overbuilt/runtime";
+import { Link, errorMessage, errorStatus, formatDateTime, formatRelative, navigate, useLocation, useQueryClient, useUser } from "@overbuilt/runtime";
 import {
   AlarmClockIcon,
   ArrowUpIcon,
   ArrowUpRightIcon,
   Avatar,
   Button,
+  CheckIcon,
   ChevronRightIcon,
   ConfirmDialog,
   CopyIcon,
@@ -38,7 +39,7 @@ import { dueState, formatDueDetail, formatMoment, fromDateTimeLocal, isISODate, 
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, isOpen, normalizeTag, type Link as TaskLink, type Priority, type Status, type Task, type TaskDetail as Detail } from "../lib/model";
 import { TASKS_KEY, updateTask, useComments, useProject, useProjects, useTask, useTaskActivity, useTasksMutation, type TaskPatch } from "../lib/queries";
 import { LoadError, ProjectLabel, TaskCheck } from "./atoms";
-import { Markdown, MarkdownEditor } from "./Markdown";
+import { Markdown, MarkdownInput } from "./Markdown";
 import { QuickAdd } from "./QuickAdd";
 import { useToggleDone } from "./TaskList";
 
@@ -112,6 +113,10 @@ function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; var
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { toggle, shownDone } = useToggleDone();
   const patch = useTasksMutation((p: TaskPatch) => updateTask(task.id, p));
+  const { pathname } = useLocation();
+  // Inside its own project (or the inbox) the project goes without saying.
+  const home = project.isInbox ? pathname === "/inbox" : pathname === `/projects/${project.id}`;
+  const done = shownDone(task);
 
   const remove = async () => {
     try {
@@ -135,17 +140,32 @@ function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; var
   return (
     <article className="tk-detail" data-variant={variant} aria-labelledby={`title-${task.id}`}>
       <div className="tk-detail-bar">
-        <nav className="tk-crumbs" aria-label="Where this task is">
-          <ProjectLabel project={project} />
-          {task.parentId ? (
-            <>
-              <ChevronRightIcon className="tk-crumbs-sep" />
-              <Link to={hrefFor(task.parentId)} className="tk-crumbs-parent">
-                Parent task
-              </Link>
-            </>
+        <div className="tk-detail-lead">
+          <button
+            type="button"
+            className="tk-done"
+            aria-pressed={done}
+            data-priority={task.priority}
+            onClick={() => toggle(task)}
+            title={done ? "Mark as not done" : "Mark as done"}
+          >
+            <CheckIcon />
+            {done ? "Completed" : "Done"}
+          </button>
+          {!home || task.parentId ? (
+            <nav className="tk-crumbs" aria-label="Where this task is">
+              {home ? null : <ProjectLabel project={project} />}
+              {task.parentId ? (
+                <>
+                  {home ? null : <ChevronRightIcon className="tk-crumbs-sep" />}
+                  <Link to={hrefFor(task.parentId)} className="tk-crumbs-parent">
+                    Parent task
+                  </Link>
+                </>
+              ) : null}
+            </nav>
           ) : null}
-        </nav>
+        </div>
         <div className="tk-detail-actions">
           {isOpen(task) ? <SnoozeMenu task={task} onPatch={(p) => patch.mutate(p)} /> : null}
           {variant !== "page" ? (
@@ -180,7 +200,6 @@ function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; var
 
       <div className="tk-detail-scroll">
       <div className="tk-detail-title">
-        <TaskCheck done={shownDone(task)} priority={task.priority} title={task.title} onToggle={() => toggle(task)} size="lg" />
         <TitleEditor key={task.id} task={task} onSave={(title) => patch.mutate({ title })} />
       </div>
 
@@ -523,15 +542,7 @@ function NotesSection({ task, onSave }: { task: Task; onSave: (notes: string) =>
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(task.notes);
   const [saving, setSaving] = useState(false);
-  const ref = useRef<HTMLTextAreaElement>(null);
   const label = `notes-${task.id}`;
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "0";
-    el.style.height = `${Math.max(el.scrollHeight, 96)}px`;
-  }, [draft, editing]);
 
   const start = () => {
     setDraft(task.notes);
@@ -559,29 +570,24 @@ function NotesSection({ task, onSave }: { task: Task; onSave: (notes: string) =>
     <section className="tk-detail-section" aria-labelledby={label}>
       <div className="tk-detail-section-head">
         <h3 id={label}>Notes</h3>
-        {editing ? <span className="tk-quiet tk-notes-hint">{saving ? "Saving…" : "Markdown · saves when you click away · Esc to cancel"}</span> : null}
+        {editing ? <span className="tk-quiet tk-notes-hint">{saving ? "Saving…" : "Saves when you click away · Esc to cancel"}</span> : null}
       </div>
       {editing ? (
-        <textarea
-          ref={ref}
+        <MarkdownInput
           className="tk-notes-input"
           value={draft}
-          aria-labelledby={label}
-          placeholder="Add details, checklists or context. Markdown works."
+          onChange={setDraft}
+          label="Notes"
+          placeholder="Add details, checklists or context."
+          rows={4}
           maxLength={20000}
           autoFocus
-          onChange={(e) => setDraft(e.currentTarget.value)}
-          onBlur={() => void save()}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              setDraft(task.notes);
-              setEditing(false);
-            } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              e.currentTarget.blur();
-            }
+          preview={false}
+          onLeave={() => void save()}
+          onSubmit={() => void save()}
+          onCancel={() => {
+            setDraft(task.notes);
+            setEditing(false);
           }}
         />
       ) : task.notes ? (
@@ -870,11 +876,12 @@ function CommentItem({ comment }: { comment: { id: string; author: { id: string;
         </div>
         {editing ? (
           <div className="tk-notes-editor">
-            <MarkdownEditor
+            <MarkdownInput
+              className="tk-mdi-boxed"
               value={draft}
               onChange={setDraft}
               label="Edit comment"
-              rows={3}
+              rows={2}
               autoFocus
               maxLength={10000}
               onSubmit={() => draft.trim() && edit.mutate(draft.trim())}
@@ -905,53 +912,35 @@ function CommentItem({ comment }: { comment: { id: string; author: { id: string;
   );
 }
 
-/** Pinned under the panel: a box that grows as you type, with a send arrow. */
+/** Pinned under the panel: a Markdown box that grows as you type, with formatting and a send arrow. */
 function CommentComposer({ taskId }: { taskId: string }) {
   const me = useUser();
   const [body, setBody] = useState("");
-  const ref = useRef<HTMLTextAreaElement>(null);
   const add = useTasksMutation((text: string) => commentsApi.addComment({ id: taskId, body: text }), {
     errorTitle: "Couldn't post the comment",
     onSuccess: () => setBody(""),
   });
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "0";
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
-  }, [body]);
   const submit = () => {
     if (body.trim() && !add.isPending) add.mutate(body.trim());
   };
   return (
-    <form
-      className="tk-composer"
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
-    >
+    <div className="tk-composer">
       <Avatar name={me.displayName || me.email || "You"} size="sm" />
-      <div className="tk-composer-box">
-        <textarea
-          ref={ref}
-          value={body}
-          rows={1}
-          maxLength={10000}
-          aria-label="Write a comment"
-          placeholder="Write a comment…"
-          onChange={(e) => setBody(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              submit();
-            }
-          }}
-        />
-        <Button type="submit" size="icon-sm" className="tk-composer-send" aria-label="Send comment" title="Send (⌘Enter)" disabled={!body.trim()} loading={add.isPending}>
-          <ArrowUpIcon />
-        </Button>
-      </div>
-    </form>
+      <MarkdownInput
+        className="tk-composer-box"
+        value={body}
+        onChange={setBody}
+        label="Write a comment"
+        placeholder="Write a comment…"
+        rows={1}
+        maxLength={10000}
+        onSubmit={submit}
+        actions={
+          <Button size="icon-sm" className="tk-composer-send" aria-label="Send comment" title="Send (⌘Enter)" disabled={!body.trim()} loading={add.isPending} onClick={submit}>
+            <ArrowUpIcon />
+          </Button>
+        }
+      />
+    </div>
   );
 }
