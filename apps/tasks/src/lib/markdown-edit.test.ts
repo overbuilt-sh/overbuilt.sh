@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeBlock, continueBlock, indentList, insertLink, pasteLink, toggleBlock, toggleInline, type Edit } from "./markdown-edit";
+import { codeBlock, continueBlock, indentList, insertLink, insertOnOwnLine, pasteLink, replaceOnce, toggleBlock, toggleInline, type Edit } from "./markdown-edit";
 
 /** Applies an edit, marking the resulting selection as [ ] or a caret as |. */
 function run(text: string, edit: Edit | null): string {
@@ -97,5 +97,21 @@ describe("indentList", () => {
   it("leaves Tab alone outside a list", () => {
     expect(indentList("text", at(2), false)).toBeNull();
     expect(indentList("- a", at(3), true)).toBeNull();
+  });
+});
+
+describe("uploads", () => {
+  it("go on a line of their own", () => {
+    expect(insertOnOwnLine("ab", { start: 1, end: 1 }, "![x](u)")).toEqual({ from: 1, to: 1, insert: "\n![x](u)\n", select: { start: 9, end: 9 } });
+    expect(insertOnOwnLine("", { start: 0, end: 0 }, "![x](u)").insert).toBe("![x](u)");
+    expect(insertOnOwnLine("a\n", { start: 2, end: 2 }, "![x](u)").insert).toBe("![x](u)");
+  });
+
+  it("replace their placeholder once uploaded, keeping the cursor in place", () => {
+    const text = "Hi\n![Uploading a.png…]()\nmore";
+    const edit = replaceOnce(text, { start: text.length, end: text.length }, "![Uploading a.png…]()", "![a.png](https://cdn/x.png)");
+    expect(edit).toMatchObject({ from: 3, insert: "![a.png](https://cdn/x.png)" });
+    expect(edit!.select.start).toBe(text.length + "![a.png](https://cdn/x.png)".length - "![Uploading a.png…]()".length);
+    expect(replaceOnce("gone", { start: 0, end: 0 }, "![Uploading a.png…]()", "x")).toBeNull();
   });
 });

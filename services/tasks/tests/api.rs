@@ -853,6 +853,133 @@ async fn mcp_tools_work_as_the_token_allows() {
     assert_eq!(bad["error"]["code"], -32602);
 }
 
+#[tokio::test]
+async fn files_are_private_to_people_who_can_see_the_task() {
+    let world = World::new().await;
+    let (ada, bob, eve) = (world.person("Ada").await, world.person("Bob").await, world.person("Eve").await);
+    let project = ada.project("Launch").await;
+    let task = ada
+        .task(json!({ "project_id": project, "title": "Mockups", "tags": [], "links": [] }))
+        .await;
+    let task_id = task["id"].as_str().unwrap().to_owned();
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89".to_vec();
+    let send = |request: RequestBuilder, body: Vec<u8>| async move { request.body(body).send().await.unwrap() };
+    let upload_path = format!("/uploads?task_id={task_id}");
+
+    // Ada adds an image to her task.
+    let response = send(ada.request(Method::POST, &upload_path), png.clone()).await;
+    assert_eq!(response.status(), 201);
+    let uploaded: Value = response.json().await.unwrap();
+    assert_eq!(uploaded["content_type"], "image/png");
+    let url = uploaded["url"].as_str().unwrap();
+    let path = &url[url.find("/tasks/v1").unwrap() + "/tasks/v1".len()..];
+    assert!(path.starts_with("/uploads/"), "{url}");
+
+    // She sees it; so does Bob once he's in the project. Eve and strangers don't.
+    let seen = ada.call(Method::GET, path, None).await;
+    assert_eq!(seen.status(), 200);
+    assert_eq!(seen.headers()["content-type"], "image/png");
+    assert!(seen.headers()["cache-control"].to_str().unwrap().starts_with("private"));
+    assert_eq!(seen.bytes().await.unwrap().to_vec(), png);
+    assert_eq!(bob.status(Method::GET, path, None).await, 404);
+    let invitation = ada
+        .post(&format!("/projects/{project}/invitations"), json!({ "email": bob.email }))
+        .await;
+    bob.post(&format!("/invitations/{}/accept", invitation["id"].as_str().unwrap()), json!({}))
+        .await;
+    assert_eq!(bob.status(Method::GET, path, None).await, 200);
+    assert_eq!(eve.status(Method::GET, path, None).await, 404);
+    assert_eq!(
+        TestApp::client()
+            .get(world.tasks.url(&format!("/tasks/v1{path}")))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+
+    // Eve can't add files to Ada's task. Any file can be added, but only images
+    // show inline: the rest download, sandboxed. Read-only tokens can't upload.
+    assert_eq!(send(eve.request(Method::POST, &upload_path), png.clone()).await.status(), 404);
+    let html = ada
+        .request(Method::POST, &format!("{upload_path}&name=page.html"))
+        .header("content-type", "text/html");
+    let html: Value = send(html, b"<script>alert(1)</script>".to_vec()).await.json().await.unwrap();
+    assert_eq!(html["image"], false);
+    assert_eq!(html["name"], "page.html");
+    let html_url = html["url"].as_str().unwrap();
+    let html_path = &html_url[html_url.find("/tasks/v1").unwrap() + "/tasks/v1".len()..];
+    let got = ada.call(Method::GET, html_path, None).await;
+    assert_eq!(got.headers()["content-type"], "application/octet-stream");
+    assert!(
+        got.headers()["content-disposition"]
+            .to_str()
+            .unwrap()
+            .starts_with("attachment; filename=\"page.html\"")
+    );
+    assert!(got.headers()["content-security-policy"].to_str().unwrap().contains("sandbox"));
+    assert_eq!(send(ada.request(Method::POST, &upload_path), Vec::new()).await.status(), 400);
+    let reader = ada
+        .token(json!([{ "permissions": ["tasks.projects.read", "tasks.tasks.read"], "resources": ["*"] }]))
+        .await;
+    let read_only = TestApp::client()
+        .post(world.tasks.url(&format!("/tasks/v1{upload_path}")))
+        .bearer_auth(&reader);
+    assert_eq!(send(read_only, png.clone()).await.status(), 403);
+    // …though a read-only token may see it.
+    let as_reader = TestApp::client()
+        .get(world.tasks.url(&format!("/tasks/v1{path}")))
+        .bearer_auth(&reader);
+    assert_eq!(as_reader.send().await.unwrap().status(), 200);
+
+    // Agents add images too, and get Markdown to use.
+    let writer = ada
+        .token(json!([{ "permissions": ["tasks.tasks.read", "tasks.tasks.edit"], "resources": ["*"] }]))
+        .await;
+    let encoded = format!("data:image/png;base64,{}", base64_encode(&png));
+    let result = mcp_tool(
+        &world,
+        &writer,
+        "upload_file",
+        json!({ "task_id": task_id, "name": "A [dot].png", "data_base64": encoded }),
+    )
+    .await;
+    let markdown = result["markdown"].as_str().unwrap();
+    assert!(
+        markdown.starts_with("![A dot.png](") && markdown.contains("/tasks/v1/uploads/"),
+        "{markdown}"
+    );
+    let pdf = mcp_tool(
+        &world,
+        &writer,
+        "upload_file",
+        json!({ "task_id": task_id, "name": "plan.pdf", "data_base64": format!("data:application/pdf;base64,{}", base64_encode(b"%PDF-1.7")) }),
+    )
+    .await;
+    assert_eq!(pdf["content_type"], "application/pdf");
+    assert!(pdf["markdown"].as_str().unwrap().starts_with("[plan.pdf]("));
+}
+
+fn base64_encode(data: &[u8]) -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    data.chunks(3)
+        .flat_map(|chunk| {
+            let bits = chunk
+                .iter()
+                .enumerate()
+                .fold(0u32, |bits, (i, byte)| bits | u32::from(*byte) << (16 - 8 * i));
+            (0..4).map(move |i| {
+                if i <= chunk.len() {
+                    ALPHABET[(bits >> (18 - 6 * i) & 63) as usize] as char
+                } else {
+                    '='
+                }
+            })
+        })
+        .collect()
+}
+
 /// Calls an MCP tool as the token's owner, expecting it to succeed.
 async fn mcp_tool(world: &World, token: &str, name: &str, arguments: Value) -> Value {
     let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } });

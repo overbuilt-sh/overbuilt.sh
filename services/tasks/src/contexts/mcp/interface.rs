@@ -30,6 +30,7 @@ use crate::contexts::projects::{
 };
 use crate::contexts::tasks::application::{Link, TaskChanges};
 use crate::contexts::tasks::{ListFilters, list, new_task, task_dtos, task_id};
+use crate::contexts::uploads::upload_json;
 use crate::http::{id, parse_date, parse_timestamp};
 use crate::kernel::{Actor, CommentId, Error, InvitationId, NotificationId, ProjectId, UserId, WorkspaceId};
 
@@ -203,7 +204,7 @@ fn initialize(params: &Value) -> Value {
             get_project lists a project's members, whose ids are what assignee_id takes; invite_to_project shares a single project. \
             Invitations the user received are in list_invitations (accept_invitation, decline_invitation); notifications in list_notifications; history in get_activity. \
             Only a project's owner can move it, and only into a workspace they're in. \
-            \n\nTasks without a project go to the user's inbox. Notes and comments are GitHub-flavored Markdown. Statuses: todo, in_progress, waiting, done, cancelled. \
+            \n\nTasks without a project go to the user's inbox. Notes and comments are GitHub-flavored Markdown; to include an image or attach any other file, upload_file it and put the Markdown it returns in them. Statuses: todo, in_progress, waiting, done, cancelled. \
             Priorities: none, low, medium, high, urgent. Dates are YYYY-MM-DD; times are RFC 3339 in UTC.",
     })
 }
@@ -369,6 +370,15 @@ struct MarkReadArgs {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NoArgs {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UploadFileArgs {
+    task_id: String,
+    name: String,
+    data_base64: String,
+    content_type: Option<String>,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -632,6 +642,28 @@ impl Mcp {
                 }
                 json!({ "declined": true })
             }
+            "upload_file" => {
+                use base64::Engine;
+                let UploadFileArgs {
+                    task_id: task,
+                    name,
+                    data_base64,
+                    content_type,
+                } = args(arguments)?;
+                // A data: URL carries its own type: data:<type>;base64,<data>
+                let (header, encoded) = data_base64.rsplit_once(',').unwrap_or(("", data_base64.as_str()));
+                let from_url = header
+                    .strip_prefix("data:")
+                    .and_then(|rest| rest.split(';').next())
+                    .unwrap_or_default();
+                let declared = content_type.as_deref().unwrap_or(from_url);
+                let encoded: String = encoded.split_whitespace().collect();
+                let data = base64::engine::general_purpose::STANDARD
+                    .decode(encoded)
+                    .map_err(|_| ToolError::Arguments("data_base64 isn't base64".into()))?;
+                let upload = app.uploads.upload(actor, task_id(&task)?, &name, declared, data).await?;
+                upload_json(app, &upload)
+            }
             "edit_comment" => {
                 let EditCommentArgs { comment_id, body } = args(arguments)?;
                 let comment = app
@@ -837,7 +869,7 @@ fn tools() -> Value {
     // What the app renders, so agents can write notes and comments that read well there.
     let markdown = |max: u32| {
         json!({ "type": "string", "maxLength": max,
-            "description": "GitHub-flavored Markdown: headings, bold, italic, ~~strikethrough~~, links, `code`, code blocks, quotes, lists, - [ ] checklists and tables. Images aren't shown." })
+            "description": "GitHub-flavored Markdown: headings, bold, italic, ~~strikethrough~~, links, `code`, code blocks, quotes, lists, - [ ] checklists and tables. Images show only when uploaded with upload_file." })
     };
     let color = json!({ "type": "string",
         "description": "A palette name (gray, red, orange, amber, green, teal, blue, indigo, violet, pink) or any color as #rrggbb.",
@@ -956,6 +988,15 @@ fn tools() -> Value {
         { "name": "delete_task", "title": "Delete a task", "description": "Deletes a task and its subtasks for good.",
           "inputSchema": object(json!({ "task_id": id("task") }), &["task_id"]),
           "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
+        { "name": "upload_file", "title": "Upload a file",
+          "description": "Adds a file of any type (up to 25 MB) to a task and returns a Markdown snippet to put in that task's notes or a comment on it: PNG, JPEG, GIF and WebP images show inline, anything else is a download link. Only people who can see the task can get the file.",
+          "inputSchema": object(json!({
+              "task_id": id("task"),
+              "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The file's name, with its extension, e.g. \"Q1 plan.pdf\"." },
+              "data_base64": { "type": "string", "description": "The file, base64-encoded (a data: URL works too)." },
+              "content_type": { "type": "string", "maxLength": 100, "description": "Its MIME type, e.g. application/pdf. Optional; images are recognized by their contents." },
+          }), &["task_id", "name", "data_base64"]),
+          "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true } },
         { "name": "edit_comment", "title": "Edit a comment", "description": "Replaces the text of one of the user's own comments (ids from get_task).",
           "inputSchema": object(json!({ "comment_id": id("comment"), "body": markdown(10000) }), &["comment_id", "body"]), "annotations": write },
         { "name": "delete_comment", "title": "Delete a comment", "description": "Deletes one of the user's own comments.",

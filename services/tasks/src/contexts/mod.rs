@@ -3,6 +3,7 @@
 //! Dependencies point one way, from the top of this list down:
 //!
 //! - `mcp`: the Model Context Protocol server, an interface over the others.
+//! - `uploads`: files added to tasks, handed only to people who can see them.
 //! - `home`: what needs attention, notifications, and sending reminders.
 //! - `comments`: discussion on tasks, and the activity log's API.
 //! - `tasks`: tasks, subtasks, tags, links, reminders and snoozing.
@@ -18,3 +19,4 @@ pub mod mcp;
 pub mod people;
 pub mod projects;
 pub mod tasks;
+pub mod uploads;

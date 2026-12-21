@@ -191,3 +191,28 @@ export function indentList(text: string, sel: Selection, outdent: boolean): Edit
       : { start: from, end: from + insert.length };
   return { from, to, insert, select };
 }
+
+/**
+ * Puts `snippet` (an image, say) at the cursor on a line of its own, replacing
+ * any selection, with the cursor after it.
+ */
+export function insertOnOwnLine(text: string, sel: Selection, snippet: string): Edit {
+  const before = sel.start > 0 && text[sel.start - 1] !== "\n" ? "\n" : "";
+  const after = sel.end < text.length && text[sel.end] !== "\n" ? "\n" : "";
+  const insert = `${before}${snippet}${after}`;
+  const cursor = sel.start + before.length + snippet.length;
+  return { from: sel.start, to: sel.end, insert, select: { start: cursor, end: cursor } };
+}
+
+/**
+ * Swaps the first `find` for `replacement` (an upload's placeholder for its
+ * image), keeping the cursor where it was relative to the text. Null when
+ * `find` is gone, e.g. the person deleted the placeholder meanwhile.
+ */
+export function replaceOnce(text: string, sel: Selection, find: string, replacement: string): Edit | null {
+  const from = text.indexOf(find);
+  if (from < 0) return null;
+  const to = from + find.length;
+  const shift = (at: number) => (at >= to ? at + replacement.length - find.length : at > from ? from + replacement.length : at);
+  return { from, to, insert: replacement, select: { start: shift(sel.start), end: shift(sel.end) } };
+}

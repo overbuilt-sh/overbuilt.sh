@@ -6,6 +6,9 @@
 //! People sign in with identity; this service asks identity who a request is
 //! from (see `kit::auth`) and enforces token policies per project.
 
+// The MCP tool list is one large json! literal.
+#![recursion_limit = "256"]
+
 mod contexts;
 mod http;
 mod kernel;
@@ -27,6 +30,8 @@ use contexts::people::infrastructure::PgPeople;
 use contexts::projects::application::Projects;
 use contexts::projects::infrastructure::PgProjects;
 use contexts::tasks::infrastructure::PgTasks;
+use contexts::uploads::application::{ObjectStore, Uploads};
+use contexts::uploads::infrastructure::{LocalStore, PgUploads, R2Store, Unconfigured};
 
 static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -40,6 +45,7 @@ pub(crate) struct App {
     pub tasks: Arc<contexts::tasks::application::Tasks>,
     pub comments: Arc<Comments>,
     pub home: Arc<Home>,
+    pub uploads: Arc<Uploads>,
 }
 
 impl kit::Service for Tasks {
@@ -97,6 +103,35 @@ impl kit::Service for Tasks {
             app_url.clone(),
         ));
 
+        // Files added to tasks: a private R2 bucket when it's configured, else
+        // (locally) a directory. Either way the api serves them, checking access.
+        let objects: Arc<dyn ObjectStore> = match config.setting("R2_ACCESS_KEY_ID") {
+            Some(access_key_id) => {
+                let secret = config.setting("R2_SECRET_ACCESS_KEY").unwrap_or_default();
+                let Some(endpoint) = config.setting("R2_ENDPOINT") else {
+                    bail!("R2_ENDPOINT (https://<account>.r2.cloudflarestorage.com) is required with R2_ACCESS_KEY_ID")
+                };
+                let bucket = config.setting("R2_BUCKET").unwrap_or_else(|| "overbuilt-uploads".into());
+                Arc::new(R2Store::new(&endpoint, &bucket, &access_key_id, &secret)?)
+            }
+            None if local => Arc::new(LocalStore {
+                dir: config
+                    .setting("UPLOADS_DIR")
+                    .map_or_else(|| std::env::temp_dir().join("overbuilt-uploads"), Into::into),
+            }),
+            // Everything else works without uploads, so a missing key shouldn't stop the api.
+            None => {
+                tracing::warn!("R2_ACCESS_KEY_ID isn't set: uploads will fail");
+                Arc::new(Unconfigured)
+            }
+        };
+        let api_url = match config.setting("API_URL") {
+            Some(url) => url,
+            None if local => format!("http://localhost:{}", Self::DEFAULT_PORT),
+            None => bail!("API_URL (where clients reach the API, e.g. https://api.overbuilt.sh) is required"),
+        };
+        let uploads = Arc::new(Uploads::new(objects, Arc::new(PgUploads::new(db.clone())), tasks.clone(), &api_url));
+
         let interval = config
             .setting("REMINDER_INTERVAL_MS")
             .and_then(|ms| ms.parse().ok())
@@ -110,12 +145,14 @@ impl kit::Service for Tasks {
             tasks,
             comments,
             home,
+            uploads,
         });
         Ok(axum::Router::new()
             .merge(contexts::projects::router(app.clone()))
             .merge(contexts::tasks::router(app.clone()))
             .merge(contexts::comments::router(app.clone()))
             .merge(contexts::home::router(app.clone()))
+            .merge(contexts::uploads::router(app.clone()))
             .merge(contexts::mcp::router(app, config)?))
     }
 }

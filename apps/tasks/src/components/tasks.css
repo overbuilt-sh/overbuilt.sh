@@ -1537,6 +1537,58 @@ a.tk-tag:hover {
   display: grid;
 }
 
+/* Dropping an image over the editor. */
+.tk-mdi[data-dragging] {
+  outline: 2px dashed var(--ring);
+  outline-offset: 2px;
+}
+
+.tk-mdi-error {
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-2);
+  color: var(--destructive);
+  font-size: var(--text-xs);
+}
+
+/* Uploaded images in notes and comments: never wider than the text. */
+.tk-md img {
+  display: block;
+  max-width: 100%;
+  max-height: 28rem;
+  height: auto;
+  margin: var(--space-2) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.tk-md a.tk-md-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--subtle);
+  color: var(--foreground);
+  text-decoration: none;
+  font-size: 0.925em;
+}
+
+.tk-md a.tk-md-file::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  flex: none;
+  background: currentColor;
+  opacity: 0.6;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m20 11.5-7.8 7.8a4.75 4.75 0 0 1-6.7-6.7l7.8-7.8a3.15 3.15 0 0 1 4.5 4.5l-7.6 7.6a1.6 1.6 0 0 1-2.25-2.25l7-7'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.tk-md a.tk-md-file:hover {
+  border-color: var(--border-strong);
+  background: var(--muted);
+}
+
 .tk-mdi-text {
   width: 100%;
   min-height: 2rem;

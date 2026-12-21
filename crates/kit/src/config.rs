@@ -98,7 +98,8 @@ impl Config {
             database_max_connections: u32::try_from(number("DATABASE_MAX_CONNECTIONS")?.unwrap_or(10))?,
             log_format,
             request_timeout: Duration::from_secs(number("REQUEST_TIMEOUT_SECS")?.unwrap_or(30)),
-            body_limit_bytes: usize::try_from(number("BODY_LIMIT_BYTES")?.unwrap_or(1024 * 1024))?,
+            // Room for image uploads; JSON bodies are held to 2 MB by axum regardless.
+            body_limit_bytes: usize::try_from(number("BODY_LIMIT_BYTES")?.unwrap_or(26 * 1024 * 1024))?,
             cors_origins: var("CORS_ORIGINS")
                 .map(|origins| {
                     origins
@@ -143,7 +144,7 @@ impl Config {
             database_max_connections: 5,
             log_format: LogFormat::Pretty,
             request_timeout: Duration::from_secs(30),
-            body_limit_bytes: 1024 * 1024,
+            body_limit_bytes: 26 * 1024 * 1024,
             cors_origins: Vec::new(),
             overrides: BTreeMap::new(),
         }

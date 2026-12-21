@@ -37,7 +37,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent, ty
 import { commentsApi, tasksApi } from "../api";
 import { dueState, formatDueDetail, formatMoment, fromDateTimeLocal, isISODate, localToday, snoozePresets, toDateTimeLocal } from "../lib/dates";
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, isOpen, normalizeTag, type Link as TaskLink, type Priority, type Status, type Task, type TaskDetail as Detail } from "../lib/model";
-import { TASKS_KEY, updateTask, useComments, useProject, useProjects, useTask, useTaskActivity, useTasksMutation, type TaskPatch } from "../lib/queries";
+import { TASKS_KEY, updateTask, uploadFile, useComments, useProject, useProjects, useTask, useTaskActivity, useTasksMutation, type TaskPatch } from "../lib/queries";
 import { LoadError, ProjectLabel, TaskCheck } from "./atoms";
 import { Markdown, MarkdownInput } from "./Markdown";
 import { QuickAdd } from "./QuickAdd";
@@ -574,6 +574,7 @@ function NotesSection({ task, onSave }: { task: Task; onSave: (notes: string) =>
       </div>
       {editing ? (
         <MarkdownInput
+          onUpload={(file) => uploadFile(task.id, file)}
           className="tk-notes-input"
           value={draft}
           onChange={setDraft}
@@ -783,7 +784,7 @@ function Discussion({ task }: { task: Task }) {
               {comments.data && comments.data.length > 0 ? (
                 <ol className="tk-comments">
                   {comments.data.map((c) => (
-                    <CommentItem key={c.id} comment={c} />
+                    <CommentItem key={c.id} taskId={task.id} comment={c} />
                   ))}
                 </ol>
               ) : (
@@ -826,7 +827,7 @@ export function ActivityList({ items, showTask = false }: { items: Array<{ id: s
   );
 }
 
-function CommentItem({ comment }: { comment: { id: string; author: { id: string; name: string }; body: string; createdAt: string; editedAt: string | null } }) {
+function CommentItem({ taskId, comment }: { taskId: string; comment: { id: string; author: { id: string; name: string }; body: string; createdAt: string; editedAt: string | null } }) {
   const me = useUser();
   const mine = comment.author.id === me.id;
   const [editing, setEditing] = useState(false);
@@ -877,6 +878,7 @@ function CommentItem({ comment }: { comment: { id: string; author: { id: string;
         {editing ? (
           <div className="tk-notes-editor">
             <MarkdownInput
+              onUpload={(file) => uploadFile(taskId, file)}
               className="tk-mdi-boxed"
               value={draft}
               onChange={setDraft}
@@ -927,6 +929,7 @@ function CommentComposer({ taskId }: { taskId: string }) {
     <div className="tk-composer">
       <Avatar name={me.displayName || me.email || "You"} size="sm" />
       <MarkdownInput
+        onUpload={(file) => uploadFile(taskId, file)}
         className="tk-composer-box"
         value={body}
         onChange={setBody}
