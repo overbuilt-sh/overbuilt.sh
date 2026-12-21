@@ -1,0 +1,19 @@
+import { joinWaitlist } from "../features/early-access/api";
+import { EarlyAccess } from "../features/early-access/EarlyAccess";
+import { Machine } from "../features/machine/Machine";
+import { mount } from "./mount";
+
+mount(
+  "home",
+  <>
+    <section className="www-hero" aria-label="Overbuilt">
+      <h1>
+        Simple problems.
+        <br />
+        <span>Unreasonable engineering.</span>
+      </h1>
+    </section>
+    <Machine />
+    <EarlyAccess join={joinWaitlist} />
+  </>,
+);

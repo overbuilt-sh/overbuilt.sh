@@ -1,7 +1,7 @@
 //! identity: accounts shared by every Overbuilt app. Sign-up and sign-in (email
 //! and password, or an emailed code or link), sessions, scoped API tokens, and
 //! OAuth 2.1 for apps such as MCP clients, and the introspection endpoint other
-//! services authenticate requests with.
+//! services authenticate requests with. Also the early-access waitlist.
 
 mod auth;
 mod contexts;
@@ -21,6 +21,8 @@ use contexts::sessions::application::Sessions;
 use contexts::sessions::infrastructure::PgSessionStore;
 use contexts::tokens::application::Tokens;
 use contexts::tokens::infrastructure::PgTokenStore;
+use contexts::waitlist::application::Waitlist;
+use contexts::waitlist::infrastructure::PgWaitlistStore;
 
 static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -33,6 +35,7 @@ pub(crate) struct App {
     pub sessions: Sessions<PgSessionStore>,
     pub tokens: Arc<Tokens<PgTokenStore>>,
     pub oauth: OAuth<PgOAuthStore, PgTokenStore>,
+    pub waitlist: Waitlist<PgWaitlistStore>,
     pub settings: Settings,
 }
 
@@ -78,6 +81,7 @@ impl kit::Service for Identity {
             oauth: OAuth::new(PgOAuthStore::new(context.db.clone()), tokens.clone(), &issuer, &public_url),
             accounts: Accounts::new(PgAccountStore::new(context.db.clone()), Argon2Hasher, mailer, public_url),
             sessions: Sessions::new(PgSessionStore::new(context.db.clone())),
+            waitlist: Waitlist::new(PgWaitlistStore::new(context.db.clone())),
             tokens,
             settings: Settings {
                 cookie_domain: config.setting("COOKIE_DOMAIN"),
@@ -90,6 +94,7 @@ impl kit::Service for Identity {
             .merge(contexts::sessions::router(app.clone()))
             .merge(contexts::tokens::router(app.clone()))
             .merge(contexts::oauth::router(app.clone()))
+            .merge(contexts::waitlist::router(app.clone()))
             .merge(auth::router(app)))
     }
 }

@@ -1,5 +1,6 @@
-# Every push to main ships: the api to ECS, the frontends to Cloudflare Pages,
-# cdn/ to R2 (cdn.overbuilt.sh), then a GitHub release. The api deploy works as
+# Every push to main ships: the api to ECS, the frontends (sso, tasks, and www
+# on overbuilt.sh) to Cloudflare Pages, cdn/ to R2 (cdn.overbuilt.sh), then a
+# GitHub release. The api deploy works as
 # Partials' does: push the image tagged with the commit (and latest), register
 # a task definition revision using it, and point the service at it. The
 # infrastructure lives in the overbuilt-sh/infrastructure repo
@@ -78,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        app: [sso, tasks]
+        app: [sso, tasks, www]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 

@@ -7,8 +7,10 @@
 //! - `tokens`: scoped API tokens and the permission catalog.
 //! - `oauth`: apps acting for a user with their consent (OAuth 2.1), holding
 //!   tokens from `tokens`.
+//! - `waitlist`: addresses that asked for early access, from the home page.
 
 pub mod accounts;
 pub mod oauth;
 pub mod sessions;
 pub mod tokens;
+pub mod waitlist;
