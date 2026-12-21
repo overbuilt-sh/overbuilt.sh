@@ -6,7 +6,8 @@
 //! - `home`: what needs attention, notifications, and sending reminders.
 //! - `comments`: discussion on tasks, and the activity log's API.
 //! - `tasks`: tasks, subtasks, tags, links, reminders and snoozing.
-//! - `projects`: projects, members and invitations; everyone's inbox.
+//! - `projects`: projects and the workspaces grouping them, members and
+//!   invitations; everyone's inbox.
 //! - `feed`: the activity log and notifications.
 //! - `people`: names and addresses of the people tasks has seen.
 

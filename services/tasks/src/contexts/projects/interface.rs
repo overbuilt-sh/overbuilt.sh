@@ -4,18 +4,24 @@ use contracts::tasks::v1::server::{
     Projects as ProjectsApi, ProjectsAcceptInvitationServerError, ProjectsCancelInvitationServerError, ProjectsCreateProjectServerError,
     ProjectsDeclineInvitationServerError, ProjectsDeleteProjectServerError, ProjectsGetProjectServerError, ProjectsInviteServerError,
     ProjectsListInvitationsServerError, ProjectsListProjectsServerError, ProjectsRemoveMemberServerError, ProjectsUpdateProjectServerError,
-    RequestContext, projects_router,
+    RequestContext, Workspaces as WorkspacesApi, WorkspacesAcceptWorkspaceInvitationServerError,
+    WorkspacesCancelWorkspaceInvitationServerError, WorkspacesCreateWorkspaceServerError, WorkspacesDeclineWorkspaceInvitationServerError,
+    WorkspacesDeleteWorkspaceServerError, WorkspacesGetWorkspaceServerError, WorkspacesInviteToWorkspaceServerError,
+    WorkspacesListWorkspaceInvitationsServerError, WorkspacesListWorkspacesServerError, WorkspacesRemoveWorkspaceMemberServerError,
+    WorkspacesUpdateWorkspaceServerError, projects_router, workspaces_router,
 };
 use contracts::tasks::v1::types::{
-    Accepted, CreateProject, Invitation as InvitationDto, InvitationList, InvitationRef, Invite, ListInvitationsRequest,
-    ListProjectsRequest, Member as MemberDto, MemberRef, Project as ProjectDto, ProjectDetail as ProjectDetailDto,
-    ProjectId as ProjectIdRequest, ProjectList, UpdateProject,
+    Accepted, CreateProject, CreateWorkspace, Invitation as InvitationDto, InvitationList, InvitationRef, Invite, ListInvitationsRequest,
+    ListProjectsRequest, ListWorkspaceInvitationsRequest, ListWorkspacesRequest, Member as MemberDto, MemberRef, Project as ProjectDto,
+    ProjectDetail as ProjectDetailDto, ProjectId as ProjectIdRequest, ProjectList, UpdateProject, UpdateWorkspace,
+    Workspace as WorkspaceDto, WorkspaceDetail as WorkspaceDetailDto, WorkspaceId as WorkspaceIdRequest,
+    WorkspaceInvitation as WorkspaceInvitationDto, WorkspaceInvitationList, WorkspaceList, WorkspaceMember as WorkspaceMemberDto,
 };
 
-use super::application::{Invitation, Project, ProjectChanges, ProjectView};
+use super::application::{Invitation, Project, ProjectChanges, ProjectView, Workspace, WorkspaceInvitation, WorkspaceView};
 use crate::App;
 use crate::http::{failures, id, person, timestamp};
-use crate::kernel::{InvitationId, ProjectId, Result, UserId};
+use crate::kernel::{InvitationId, ProjectId, Result, UserId, WorkspaceId};
 
 failures!(
     ProjectsListProjectsServerError,
@@ -29,10 +35,22 @@ failures!(
     ProjectsListInvitationsServerError,
     ProjectsAcceptInvitationServerError,
     ProjectsDeclineInvitationServerError,
+    WorkspacesListWorkspacesServerError,
+    WorkspacesCreateWorkspaceServerError,
+    WorkspacesGetWorkspaceServerError,
+    WorkspacesUpdateWorkspaceServerError,
+    WorkspacesDeleteWorkspaceServerError,
+    WorkspacesInviteToWorkspaceServerError,
+    WorkspacesCancelWorkspaceInvitationServerError,
+    WorkspacesRemoveWorkspaceMemberServerError,
+    WorkspacesListWorkspaceInvitationsServerError,
+    WorkspacesAcceptWorkspaceInvitationServerError,
+    WorkspacesDeclineWorkspaceInvitationServerError,
 );
 
 pub fn router(app: Arc<App>) -> axum::Router {
-    projects_router(Arc::new(Http { app }))
+    let http = Arc::new(Http { app });
+    projects_router(http.clone()).merge(workspaces_router(http))
 }
 
 struct Http {
@@ -51,6 +69,7 @@ fn project_dto(view: &ProjectView, open_task_count: i64) -> ProjectDto {
         member_count: i32::try_from(view.member_count).unwrap_or(i32::MAX),
         open_task_count: i32::try_from(open_task_count).unwrap_or(i32::MAX),
         archived: project.archived_at.is_some(),
+        workspace_id: view.workspace.map(|id| id.to_string()),
         created_at: timestamp(project.created_at),
     }
 }
@@ -100,6 +119,38 @@ fn project_id(raw: &str) -> Result<ProjectId> {
     id(raw, ProjectId::parse, "project")
 }
 
+fn workspace_id(raw: &str) -> Result<WorkspaceId> {
+    id(raw, WorkspaceId::parse, "workspace")
+}
+
+pub fn workspace_dto(view: &WorkspaceView) -> WorkspaceDto {
+    WorkspaceDto {
+        id: view.workspace.id.to_string(),
+        name: view.workspace.name.clone(),
+        role: view.role.as_str().to_owned(),
+        member_count: i32::try_from(view.member_count).unwrap_or(i32::MAX),
+        created_at: timestamp(view.workspace.created_at),
+    }
+}
+
+async fn workspace_invitation_dtos(app: &App, invitations: &[(WorkspaceInvitation, Workspace)]) -> Result<Vec<WorkspaceInvitationDto>> {
+    let people = app
+        .people
+        .many(invitations.iter().map(|(invitation, _)| invitation.invited_by))
+        .await?;
+    Ok(invitations
+        .iter()
+        .map(|(invitation, workspace)| WorkspaceInvitationDto {
+            id: invitation.id.to_string(),
+            workspace_id: workspace.id.to_string(),
+            workspace_name: workspace.name.clone(),
+            email: invitation.email.clone(),
+            invited_by: people.get(&invitation.invited_by).map(|inviter| Box::new(person(inviter))),
+            created_at: timestamp(invitation.created_at),
+        })
+        .collect())
+}
+
 impl ProjectsApi for Http {
     async fn list_projects(
         &self,
@@ -127,6 +178,7 @@ impl ProjectsApi for Http {
                 &request.name,
                 request.description.as_deref().unwrap_or_default(),
                 request.color.as_deref(),
+                request.workspace_id.as_deref().map(workspace_id).transpose()?,
             )
             .await?;
         Ok(one_project(&self.app, &view).await?)
@@ -146,6 +198,7 @@ impl ProjectsApi for Http {
             .map(|member| MemberDto {
                 person: people.get(&member.user).map(|found| Box::new(person(found))),
                 role: member.role.as_str().to_owned(),
+                via_workspace: member.via_workspace.then_some(true),
                 joined_at: timestamp(member.joined_at),
             })
             .collect();
@@ -172,6 +225,11 @@ impl ProjectsApi for Http {
             description: request.description,
             color: request.color,
             archived: request.archived,
+            workspace: match request.workspace_id.as_deref() {
+                None => None,
+                Some("") => Some(None),
+                Some(raw) => Some(Some(workspace_id(raw)?)),
+            },
         };
         let view = self.app.projects.update(&actor, project_id(&request.id)?, changes).await?;
         Ok(one_project(&self.app, &view).await?)
@@ -253,6 +311,176 @@ impl ProjectsApi for Http {
         self.app
             .projects
             .decline(&actor, id(&request.id, InvitationId::parse, "invitation")?)
+            .await?;
+        Ok(Accepted { accepted: true })
+    }
+}
+
+impl WorkspacesApi for Http {
+    async fn list_workspaces(
+        &self,
+        context: RequestContext,
+        _request: ListWorkspacesRequest,
+    ) -> Result<WorkspaceList, WorkspacesListWorkspacesServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let views = self.app.projects.workspaces(&actor).await?;
+        Ok(WorkspaceList {
+            workspaces: views.iter().map(workspace_dto).collect(),
+        })
+    }
+
+    async fn create_workspace(
+        &self,
+        context: RequestContext,
+        request: CreateWorkspace,
+    ) -> Result<WorkspaceDto, WorkspacesCreateWorkspaceServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        Ok(workspace_dto(&self.app.projects.create_workspace(&actor, &request.name).await?))
+    }
+
+    async fn get_workspace(
+        &self,
+        context: RequestContext,
+        request: WorkspaceIdRequest,
+    ) -> Result<WorkspaceDetailDto, WorkspacesGetWorkspaceServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let detail = self.app.projects.workspace_detail(&actor, workspace_id(&request.id)?).await?;
+        let people = self.app.people.many(detail.members.iter().map(|member| member.user)).await?;
+        let members = detail
+            .members
+            .iter()
+            .map(|member| WorkspaceMemberDto {
+                person: people.get(&member.user).map(|found| Box::new(person(found))),
+                role: member.role.as_str().to_owned(),
+                joined_at: timestamp(member.joined_at),
+            })
+            .collect();
+        let invitations: Vec<(WorkspaceInvitation, Workspace)> = detail
+            .invitations
+            .iter()
+            .map(|invitation| (invitation.clone(), detail.view.workspace.clone()))
+            .collect();
+        Ok(WorkspaceDetailDto {
+            workspace: Some(Box::new(workspace_dto(&detail.view))),
+            members,
+            invitations: workspace_invitation_dtos(&self.app, &invitations).await?,
+        })
+    }
+
+    async fn update_workspace(
+        &self,
+        context: RequestContext,
+        request: UpdateWorkspace,
+    ) -> Result<WorkspaceDto, WorkspacesUpdateWorkspaceServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let id = workspace_id(&request.id)?;
+        let view = match request.name.as_deref() {
+            Some(name) => self.app.projects.rename_workspace(&actor, id, name).await?,
+            None => self.app.projects.workspace_detail(&actor, id).await?.view,
+        };
+        Ok(workspace_dto(&view))
+    }
+
+    async fn delete_workspace(
+        &self,
+        context: RequestContext,
+        request: WorkspaceIdRequest,
+    ) -> Result<Accepted, WorkspacesDeleteWorkspaceServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let id = workspace_id(&request.id)?;
+        // Members lose access to its projects (unless they were invited to one),
+        // so their assignments there go too, as when someone leaves a project.
+        let projects = self.app.projects.workspace_projects(id).await?;
+        let members = self.app.projects.workspace_detail(&actor, id).await?.members;
+        self.app.projects.delete_workspace(&actor, id).await?;
+        for project in projects {
+            for member in &members {
+                if !self.app.projects.is_member(project, member.user).await? {
+                    self.app.tasks.unassign(project, member.user).await?;
+                }
+            }
+        }
+        Ok(Accepted { accepted: true })
+    }
+
+    async fn invite_to_workspace(
+        &self,
+        context: RequestContext,
+        request: Invite,
+    ) -> Result<WorkspaceInvitationDto, WorkspacesInviteToWorkspaceServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let id = workspace_id(&request.id)?;
+        let invitation = self.app.projects.invite_to_workspace(&actor, id, &request.email).await?;
+        let workspace = self.app.projects.workspace_detail(&actor, id).await?.view.workspace;
+        Ok(workspace_invitation_dtos(&self.app, &[(invitation, workspace)]).await?.remove(0))
+    }
+
+    async fn cancel_workspace_invitation(
+        &self,
+        context: RequestContext,
+        request: InvitationRef,
+    ) -> Result<Accepted, WorkspacesCancelWorkspaceInvitationServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let invitation = id(&request.invitation_id, InvitationId::parse, "invitation")?;
+        self.app
+            .projects
+            .cancel_workspace_invitation(&actor, workspace_id(&request.id)?, invitation)
+            .await?;
+        Ok(Accepted { accepted: true })
+    }
+
+    async fn remove_workspace_member(
+        &self,
+        context: RequestContext,
+        request: MemberRef,
+    ) -> Result<Accepted, WorkspacesRemoveWorkspaceMemberServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let workspace = workspace_id(&request.id)?;
+        let user = id(&request.user_id, UserId::parse, "member")?;
+        self.app.projects.remove_workspace_member(&actor, workspace, user).await?;
+        for project in self.app.projects.workspace_projects(workspace).await? {
+            if !self.app.projects.is_member(project, user).await? {
+                self.app.tasks.unassign(project, user).await?;
+            }
+        }
+        Ok(Accepted { accepted: true })
+    }
+
+    async fn list_workspace_invitations(
+        &self,
+        context: RequestContext,
+        _request: ListWorkspaceInvitationsRequest,
+    ) -> Result<WorkspaceInvitationList, WorkspacesListWorkspaceInvitationsServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let invitations = self.app.projects.workspace_invitations_for(&actor).await?;
+        Ok(WorkspaceInvitationList {
+            invitations: workspace_invitation_dtos(&self.app, &invitations).await?,
+        })
+    }
+
+    async fn accept_workspace_invitation(
+        &self,
+        context: RequestContext,
+        request: WorkspaceIdRequest,
+    ) -> Result<WorkspaceDto, WorkspacesAcceptWorkspaceInvitationServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let view = self
+            .app
+            .projects
+            .accept_workspace_invitation(&actor, id(&request.id, InvitationId::parse, "invitation")?)
+            .await?;
+        Ok(workspace_dto(&view))
+    }
+
+    async fn decline_workspace_invitation(
+        &self,
+        context: RequestContext,
+        request: WorkspaceIdRequest,
+    ) -> Result<Accepted, WorkspacesDeclineWorkspaceInvitationServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        self.app
+            .projects
+            .decline_workspace_invitation(&actor, id(&request.id, InvitationId::parse, "invitation")?)
             .await?;
         Ok(Accepted { accepted: true })
     }

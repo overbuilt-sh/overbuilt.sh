@@ -332,6 +332,14 @@ export const InboxIcon = makeIcon(
     <path d="M3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5" />
   </>,
 );
+export const LayersIcon = makeIcon(
+  "Layers",
+  <>
+    <path d="M12 3.5 3.5 8 12 12.5 20.5 8z" />
+    <path d="m3.5 12 8.5 4.5 8.5-4.5" />
+    <path d="m3.5 16 8.5 4.5 8.5-4.5" />
+  </>,
+);
 export const FolderIcon = makeIcon("Folder", <path d="M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4.5l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5v9.5A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5v-12z" />);
 export const ArchiveIcon = makeIcon(
   "Archive",

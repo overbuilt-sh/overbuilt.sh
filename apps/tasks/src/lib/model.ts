@@ -89,6 +89,8 @@ export interface Project {
   memberCount: number;
   openTaskCount: number;
   archived: boolean;
+  /** The workspace it's grouped in, for the viewer; null at the top level. */
+  workspaceId: string | null;
   createdAt: string;
 }
 
@@ -96,11 +98,30 @@ export interface Member {
   person: Person;
   role: "owner" | "member";
   joinedAt: string;
+  /** In the project through its workspace, not invited to it. */
+  viaWorkspace: boolean;
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  role: "owner" | "member";
+  memberCount: number;
+  createdAt: string;
+}
+
+export interface WorkspaceDetail {
+  workspace: Workspace;
+  members: Member[];
+  invitations: Invitation[];
 }
 
 export interface Invitation {
   id: string;
+  /** To a project, or to a workspace and every project in it. */
+  kind: "project" | "workspace";
   projectId: string;
+  /** The project's or workspace's name. */
   projectName: string;
   email: string;
   invitedBy: Person;
@@ -217,13 +238,45 @@ export function project(p: api.Project): Project {
     memberCount: p.memberCount ?? 1,
     openTaskCount: p.openTaskCount ?? 0,
     archived: p.archived ?? false,
+    workspaceId: p.workspaceId || null,
     createdAt: p.createdAt ?? "",
+  };
+}
+
+export function workspace(w: api.Workspace): Workspace {
+  return {
+    id: w.id ?? "",
+    name: w.name ?? "",
+    role: w.role === "owner" ? "owner" : "member",
+    memberCount: w.memberCount ?? 1,
+    createdAt: w.createdAt ?? "",
+  };
+}
+
+export function workspaceInvitation(i: api.WorkspaceInvitation): Invitation {
+  return {
+    id: i.id ?? "",
+    kind: "workspace",
+    projectId: i.workspaceId ?? "",
+    projectName: i.workspaceName ?? "",
+    email: i.email ?? "",
+    invitedBy: person(i.invitedBy),
+    createdAt: i.createdAt ?? "",
+  };
+}
+
+export function workspaceDetail(d: api.WorkspaceDetail): WorkspaceDetail {
+  return {
+    workspace: workspace(d.workspace ?? {}),
+    members: (d.members ?? []).map((m) => ({ person: person(m.person), role: m.role === "owner" ? "owner" : "member", joinedAt: m.joinedAt ?? "", viaWorkspace: false })),
+    invitations: (d.invitations ?? []).map(workspaceInvitation),
   };
 }
 
 export function invitation(i: api.Invitation): Invitation {
   return {
     id: i.id ?? "",
+    kind: "project",
     projectId: i.projectId ?? "",
     projectName: i.projectName ?? "",
     email: i.email ?? "",
@@ -235,7 +288,12 @@ export function invitation(i: api.Invitation): Invitation {
 export function projectDetail(d: api.ProjectDetail): ProjectDetail {
   return {
     project: project(d.project ?? {}),
-    members: (d.members ?? []).map((m) => ({ person: person(m.person), role: m.role === "owner" ? "owner" : "member", joinedAt: m.joinedAt ?? "" })),
+    members: (d.members ?? []).map((m) => ({
+      person: person(m.person),
+      role: m.role === "owner" ? "owner" : "member",
+      joinedAt: m.joinedAt ?? "",
+      viaWorkspace: m.viaWorkspace ?? false,
+    })),
     invitations: (d.invitations ?? []).map(invitation),
   };
 }

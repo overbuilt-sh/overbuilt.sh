@@ -1,9 +1,10 @@
 //! Projects: lists of tasks, each with members. Everyone has a private inbox;
-//! other projects can be shared by inviting people by email.
+//! other projects can be shared by inviting people by email. Workspaces group
+//! projects, and sharing a workspace shares every project in it.
 
 pub mod application;
 pub mod domain;
 pub mod infrastructure;
 mod interface;
 
-pub use interface::{invitation_dtos, named, project_dtos, router};
+pub use interface::{invitation_dtos, named, project_dtos, router, workspace_dto};

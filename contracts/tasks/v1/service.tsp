@@ -4,7 +4,8 @@ import "@onkt/typespec";
 using TypeSpec.Http;
 
 /**
- * Tasks, served under /tasks/v1: projects (each person has a private inbox),
+ * Tasks, served under /tasks/v1: projects (each person has a private inbox)
+ * grouped in workspaces,
  * tasks with subtasks, tags, links, reminders and snoozing, shared projects by
  * invitation, comments, an activity log, notifications, and a home view of what
  * needs attention.
@@ -65,6 +66,13 @@ model Project {
   member_count: int32;
   open_task_count: int32;
   archived: boolean;
+
+  /**
+   * The workspace it's grouped in. Absent when it's at the top level, or when
+   * it was shared with the caller directly and they aren't in its workspace.
+   */
+  workspace_id?: string;
+
   created_at: utcDateTime;
 }
 
@@ -77,6 +85,9 @@ model Member {
 
   /** "owner" or "member". */
   role: string;
+
+  /** In the project because they're in its workspace, rather than invited to it. */
+  via_workspace?: boolean;
 
   joined_at: utcDateTime;
 }
@@ -110,6 +121,9 @@ model CreateProject {
   @minLength(1) @maxLength(80) name: string;
   @maxLength(2000) description?: string;
   color?: string;
+
+  /** Creates it in this workspace (one the caller is in). */
+  workspace_id?: string;
 }
 
 model ProjectId {
@@ -122,6 +136,9 @@ model UpdateProject {
   @maxLength(2000) description?: string;
   color?: string;
   archived?: boolean;
+
+  /** Moves it into this workspace (one the caller is in), or with "" back to the top level. Only the owner can. */
+  workspace_id?: string;
 }
 
 model Invite {
@@ -182,6 +199,113 @@ interface Projects {
   @post @route("/invitations/{id}/decline") declineInvitation(...ProjectId):
     | Accepted
     | Failures;
+}
+
+// Workspaces
+
+/** A named group of projects. Its members can see and work in every project inside. */
+model Workspace {
+  id: string;
+  name: string;
+
+  /** The caller's role: "owner" or "member". */
+  role: string;
+
+  member_count: int32;
+  created_at: utcDateTime;
+}
+
+model WorkspaceList {
+  workspaces: Workspace[];
+}
+
+model WorkspaceMember {
+  person: Person;
+
+  /** "owner" or "member". */
+  role: string;
+
+  joined_at: utcDateTime;
+}
+
+model WorkspaceInvitation {
+  id: string;
+  workspace_id: string;
+  workspace_name: string;
+  email: string;
+  invited_by: Person;
+  created_at: utcDateTime;
+}
+
+model WorkspaceInvitationList {
+  invitations: WorkspaceInvitation[];
+}
+
+model WorkspaceDetail {
+  workspace: Workspace;
+  members: WorkspaceMember[];
+
+  /** Invitations not yet answered. Only the owner sees them. */
+  invitations: WorkspaceInvitation[];
+}
+
+model CreateWorkspace {
+  @minLength(1) @maxLength(80) name: string;
+}
+
+model WorkspaceId {
+  @path id: string;
+}
+
+model UpdateWorkspace {
+  @path id: string;
+  @minLength(1) @maxLength(80) name?: string;
+}
+
+/** Workspaces group projects in the sidebar, and sharing one shares every project inside. */
+interface Workspaces {
+  @get @route("/workspaces") listWorkspaces(): WorkspaceList | Failures;
+  @post @route("/workspaces") createWorkspace(...CreateWorkspace):
+    | Workspace
+    | Failures;
+  @get @route("/workspaces/{id}") getWorkspace(...WorkspaceId):
+    | WorkspaceDetail
+    | Failures;
+  @patch @route("/workspaces/{id}") updateWorkspace(...UpdateWorkspace):
+    | Workspace
+    | Failures;
+
+  /** Deletes the workspace. Its projects stay, back at the top level. Only the owner can. */
+  @delete @route("/workspaces/{id}") deleteWorkspace(...WorkspaceId):
+    | Accepted
+    | Failures;
+
+  /** Invites someone by email to the workspace and every project in it. */
+  @post @route("/workspaces/{id}/invitations") inviteToWorkspace(...Invite):
+    | WorkspaceInvitation
+    | Failures;
+
+  @delete
+  @route("/workspaces/{id}/invitations/{invitation_id}")
+  cancelWorkspaceInvitation(...InvitationRef): Accepted | Failures;
+
+  /** Removes a member (the owner), or leaves (anyone, for themselves). */
+  @delete
+  @route("/workspaces/{id}/members/{user_id}")
+  removeWorkspaceMember(...MemberRef): Accepted | Failures;
+
+  /** Workspace invitations to the caller's verified email address. */
+  @get @route("/workspace-invitations") listWorkspaceInvitations():
+    | WorkspaceInvitationList
+    | Failures;
+
+  @post
+  @route("/workspace-invitations/{id}/accept")
+  acceptWorkspaceInvitation(...WorkspaceId): Workspace | Failures;
+
+  @post
+  @route("/workspace-invitations/{id}/decline")
+  declineWorkspaceInvitation(...WorkspaceId): Accepted | Failures;
 }
 
 // Tasks

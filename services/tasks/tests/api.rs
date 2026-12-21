@@ -401,6 +401,120 @@ async fn projects_are_shared_by_invitation() {
 }
 
 #[tokio::test]
+async fn workspaces_group_projects_and_share_them() {
+    let world = World::new().await;
+    let (ada, bob, eve) = (world.person("Ada").await, world.person("Bob").await, world.person("Eve").await);
+    let acme = ada.post("/workspaces", json!({ "name": " Acme " })).await;
+    assert_eq!((acme["name"].as_str(), acme["role"].as_str()), (Some("Acme"), Some("owner")));
+    let acme = acme["id"].as_str().unwrap().to_owned();
+
+    // Projects go in at creation or later; the inbox can't.
+    let site = ada.post("/projects", json!({ "name": "Site", "workspace_id": acme })).await;
+    assert_eq!(site["workspace_id"], acme.as_str());
+    let site = site["id"].as_str().unwrap().to_owned();
+    let docs = ada.project("Docs").await;
+    let moved = ada.patch(&format!("/projects/{docs}"), json!({ "workspace_id": acme })).await;
+    assert_eq!(moved["workspace_id"], acme.as_str());
+    let inbox = ada.get("/projects").await["projects"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        ada.status(Method::PATCH, &format!("/projects/{inbox}"), Some(json!({ "workspace_id": acme })))
+            .await,
+        400
+    );
+    // Not into someone else's workspace.
+    let elsewhere = eve.post("/workspaces", json!({ "name": "Eve's" })).await;
+    let elsewhere = elsewhere["id"].as_str().unwrap();
+    assert_eq!(
+        ada.status(
+            Method::PATCH,
+            &format!("/projects/{docs}"),
+            Some(json!({ "workspace_id": elsewhere }))
+        )
+        .await,
+        404
+    );
+
+    // Sharing the workspace shares every project in it.
+    let task = ada
+        .task(json!({ "project_id": site, "title": "Hero copy", "tags": [], "links": [] }))
+        .await;
+    let task_id = task["id"].as_str().unwrap();
+    let invitation = ada
+        .post(&format!("/workspaces/{acme}/invitations"), json!({ "email": bob.email }))
+        .await;
+    assert!(
+        sent_to(&bob.email)
+            .iter()
+            .any(|mail| mail.subject.contains("invited you to “Acme”"))
+    );
+    let invitation_id = invitation["id"].as_str().unwrap();
+    assert_eq!(ids(&bob.get("/workspace-invitations").await, "invitations"), [invitation_id]);
+    assert_eq!(
+        eve.status(Method::POST, &format!("/workspace-invitations/{invitation_id}/accept"), None)
+            .await,
+        404
+    );
+    let joined = bob.post(&format!("/workspace-invitations/{invitation_id}/accept"), json!({})).await;
+    assert_eq!(
+        (joined["role"].as_str(), joined["member_count"].as_i64()),
+        (Some("member"), Some(2))
+    );
+    let bobs: Vec<Value> = array(&bob.get("/projects").await, "projects").to_vec();
+    let in_acme: Vec<&str> = bobs
+        .iter()
+        .filter(|project| project["workspace_id"] == acme.as_str())
+        .map(|project| project["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(in_acme, ["Docs", "Site"]);
+    assert_eq!(titles(&bob.get(&format!("/tasks?project_id={site}")).await), ["Hero copy"]);
+    // Bob can be assigned there, and add projects of his own to the workspace.
+    ada.patch(&format!("/tasks/{task_id}"), json!({ "assignee_id": bob.id })).await;
+    let members = ada.get(&format!("/projects/{site}")).await;
+    let bob_member = array(&members, "members")
+        .iter()
+        .find(|member| member["person"]["id"] == bob.id.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(bob_member["via_workspace"], true);
+    bob.post("/projects", json!({ "name": "Bob's", "workspace_id": acme })).await;
+    // Members work in the projects; settings stay with owners.
+    assert_eq!(
+        bob.status(Method::PATCH, &format!("/workspaces/{acme}"), Some(json!({ "name": "Mine" })))
+            .await,
+        403
+    );
+
+    // A project shared on its own shows at the top level for whoever it was shared with.
+    let invite = ada
+        .post(&format!("/projects/{docs}/invitations"), json!({ "email": eve.email }))
+        .await;
+    eve.post(&format!("/invitations/{}/accept", invite["id"].as_str().unwrap()), json!({}))
+        .await;
+    let eves = eve.get("/projects").await;
+    let docs_for_eve = array(&eves, "projects")
+        .iter()
+        .find(|project| project["id"] == docs.as_str())
+        .unwrap();
+    assert!(docs_for_eve["workspace_id"].is_null());
+    assert_eq!(eve.status(Method::GET, &format!("/workspaces/{acme}"), None).await, 404);
+
+    // Leaving the workspace takes away its projects, and unassigns Bob there.
+    assert_eq!(
+        bob.status(Method::DELETE, &format!("/workspaces/{acme}/members/{}", bob.id), None)
+            .await,
+        200
+    );
+    assert_eq!(bob.status(Method::GET, &format!("/projects/{site}"), None).await, 404);
+    assert!(ada.get(&format!("/tasks/{task_id}")).await["task"]["assignee"].is_null());
+
+    // Deleting the workspace keeps its projects, back at the top level.
+    assert_eq!(ada.status(Method::DELETE, &format!("/workspaces/{acme}"), None).await, 200);
+    let after = ada.get(&format!("/projects/{site}")).await;
+    assert!(after["project"]["workspace_id"].is_null());
+    assert!(array(&ada.get("/workspaces").await, "workspaces").is_empty());
+}
+
+#[tokio::test]
 async fn comments_notify_the_people_involved() {
     let world = World::new().await;
     let (ada, bob) = (world.person("Ada").await, world.person("Bob").await);

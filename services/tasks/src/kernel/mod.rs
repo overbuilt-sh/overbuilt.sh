@@ -37,7 +37,7 @@ macro_rules! id {
     )+};
 }
 
-id!(UserId, ProjectId, TaskId, CommentId, InvitationId, NotificationId);
+id!(UserId, ProjectId, WorkspaceId, TaskId, CommentId, InvitationId, NotificationId);
 
 /// What an API token can be allowed to do in tasks. Sessions may do all of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
