@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { initials } from "./components/feedback";
 import { dismissToast, toast } from "./components/toast";
+import { clampSize, sizeForKey } from "./components/resize";
 import { cx } from "./cx";
 
 describe("cx", () => {
@@ -33,5 +34,24 @@ describe("toast", () => {
     dismissToast(b);
     expect(typeof a).toBe("number");
     expect(b).toBeGreaterThan(a);
+  });
+});
+
+describe("resize handle", () => {
+  it("keeps sizes between the bounds", () => {
+    expect(clampSize(100, 200, 600)).toBe(200);
+    expect(clampSize(900, 200, 600)).toBe(600);
+    expect(clampSize(410.6, 200, 600)).toBe(411);
+    // A max below the min (a tiny window) settles on the min.
+    expect(clampSize(300, 200, 150)).toBe(200);
+  });
+
+  it("grows toward the handle's edge with the arrow keys", () => {
+    expect(sizeForKey("ArrowLeft", false, 400, 200, 600, "start")).toBe(416);
+    expect(sizeForKey("ArrowRight", true, 400, 200, 600, "start")).toBe(336);
+    expect(sizeForKey("ArrowRight", false, 400, 200, 600, "end")).toBe(416);
+    expect(sizeForKey("Home", false, 400, 200, 600, "start")).toBe(200);
+    expect(sizeForKey("End", false, 400, 200, 600, "start")).toBe(600);
+    expect(sizeForKey("a", false, 400, 200, 600, "start")).toBeNull();
   });
 });

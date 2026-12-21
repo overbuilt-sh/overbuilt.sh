@@ -754,8 +754,9 @@ a.tk-tag:hover {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* --tk-pane-width is set when the pane has been dragged; the list keeps 22.5rem. */
 .tk-split[data-open] {
-  grid-template-columns: minmax(0, 1fr) clamp(26rem, 42%, 40rem);
+  grid-template-columns: minmax(0, 1fr) min(var(--tk-pane-width, clamp(26rem, 42%, 40rem)), calc(100% - 22.5rem));
 }
 
 .tk-list-scroll {
@@ -765,6 +766,7 @@ a.tk-tag:hover {
 }
 
 .tk-pane {
+  position: relative;
   min-height: 0;
   display: flex;
   border-left: 1px solid var(--border);

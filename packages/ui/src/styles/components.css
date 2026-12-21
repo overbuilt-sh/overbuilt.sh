@@ -1641,3 +1641,60 @@ h1.ob-card-title {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
+
+/* ---------------------------------------------------------------- resize handle */
+
+/*
+ * Sits over the panel's edge: a wide, invisible hit area with a thin line that
+ * shows on hover, focus and while dragging. The panel needs position: relative.
+ */
+.ob-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.ob-resize-handle[data-edge="start"] {
+  left: -5px;
+}
+
+.ob-resize-handle[data-edge="end"] {
+  right: -5px;
+}
+
+.ob-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--ring);
+  opacity: 0;
+  transition: opacity var(--duration) var(--ease-out);
+}
+
+.ob-resize-handle:hover::after,
+.ob-resize-handle:focus-visible::after,
+:root[data-ob-resizing] .ob-resize-handle::after {
+  opacity: 1;
+}
+
+/* While dragging, the whole page shows the resize cursor and nothing gets selected. */
+:root[data-ob-resizing],
+:root[data-ob-resizing] * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-resize-handle::after {
+    transition: none;
+  }
+}
