@@ -141,18 +141,14 @@ impl Home {
             self.feed.notify(vec![notification]).await?;
             let person = &people[&task.owner()];
             if !person.email.is_empty() {
-                let due_line = task
-                    .due_date
-                    .map(|date| format!("\nDue {}.", date.format("%A, %B %-d")))
-                    .unwrap_or_default();
-                let message = kit::mail::Message {
-                    to: person.email.clone(),
-                    subject: title.clone(),
-                    text: format!(
-                        "{}\nIn {project}.{due_line}\n\nOpen it: {}/tasks/{}",
-                        task.title, self.app_url, task.id
-                    ),
-                };
+                let mut template = kit::mail::Template::new(task.title.clone()).text(format!("A reminder from {project}."));
+                if let Some(date) = task.due_date {
+                    template = template.text(format!("It's due {}.", date.format("%A, %B %-d")));
+                }
+                let message = template
+                    .button("Open the task", format!("{}/tasks/{}", self.app_url, task.id))
+                    .note("You set this reminder in Overbuilt Tasks.")
+                    .message(person.email.clone(), title.clone());
                 if let Err(error) = self.mailer.send(message).await {
                     tracing::warn!(%error, task = %task.id, "couldn't email a reminder");
                 }

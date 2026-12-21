@@ -37,6 +37,19 @@ pub struct Mail {
     pub to: Email,
     pub subject: String,
     pub text: String,
+    pub html: Option<String>,
+}
+
+impl Mail {
+    fn new(to: Email, subject: impl Into<String>, template: kit::mail::Template) -> Self {
+        let message = template.message(to.as_str(), subject);
+        Self {
+            to,
+            subject: message.subject,
+            text: message.text,
+            html: message.html,
+        }
+    }
 }
 
 pub trait Mailer: Send + Sync + 'static {
@@ -120,13 +133,16 @@ impl<S: AccountStore, H: PasswordHasher, M: Mailer> Accounts<S, H, M> {
         let code = code.unwrap_or_default();
         let link = format!("{}/sign-in/verify?token={token}", self.public_url);
         self.mailer
-            .send(Mail {
-                to: email,
-                subject: format!("Your Overbuilt sign-in code: {code}"),
-                text: format!(
-                    "Your sign-in code is {code}\n\nOr sign in with this link:\n{link}\n\nIt works once and expires in 15 minutes. If you didn't ask for it, ignore this email."
-                ),
-            })
+            .send(Mail::new(
+                email,
+                format!("Your Overbuilt sign-in code: {code}"),
+                kit::mail::Template::new("Your sign-in code")
+                    .text("Enter this code to sign in to Overbuilt:")
+                    .code(&code)
+                    .text("Or sign in straight from this email:")
+                    .button("Sign in to Overbuilt", &link)
+                    .note("The code and link work once and expire in 15 minutes. If you didn't ask to sign in, you can ignore this email."),
+            ))
             .await?;
         Ok(())
     }
@@ -194,13 +210,14 @@ impl<S: AccountStore, H: PasswordHasher, M: Mailer> Accounts<S, H, M> {
         self.store.insert_challenge(&challenge).await?;
         let link = format!("{}/reset-password?token={}", self.public_url, secrets.token);
         self.mailer
-            .send(Mail {
-                to: email,
-                subject: "Reset your Overbuilt password".into(),
-                text: format!(
-                    "Set a new password with this link:\n{link}\n\nIt works once and expires in an hour. If you didn't ask for it, ignore this email; your password hasn't changed."
-                ),
-            })
+            .send(Mail::new(
+                email,
+                "Reset your Overbuilt password",
+                kit::mail::Template::new("Reset your password")
+                    .text("Someone asked to reset the password for your Overbuilt account. If it was you, choose a new one:")
+                    .button("Choose a new password", &link)
+                    .note("The link works once and expires in an hour. If you didn't ask for this, ignore this email; your password hasn't changed."),
+            ))
             .await?;
         Ok(())
     }
@@ -231,14 +248,18 @@ impl<S: AccountStore, H: PasswordHasher, M: Mailer> Accounts<S, H, M> {
         self.store.insert_challenge(&challenge).await?;
         let link = format!("{}/verify-email?token={}", self.public_url, secrets.token);
         self.mailer
-            .send(Mail {
-                to: user.email.clone(),
-                subject: "Confirm your email for Overbuilt".into(),
-                text: format!(
-                    "Hi {},\n\nConfirm your email address with this link:\n{link}\n\nIt expires in 3 days.",
-                    user.display_name.as_str()
-                ),
-            })
+            .send(Mail::new(
+                user.email.clone(),
+                "Confirm your email for Overbuilt",
+                kit::mail::Template::new("Confirm your email")
+                    .text(format!(
+                        "Hi {}, confirm {} to finish setting up your Overbuilt account.",
+                        user.display_name.as_str(),
+                        user.email
+                    ))
+                    .button("Confirm email", &link)
+                    .note("The link expires in 3 days. If you didn't create an account, you can ignore this email."),
+            ))
             .await?;
         Ok(())
     }

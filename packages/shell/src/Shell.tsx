@@ -4,6 +4,7 @@ import {
   Button,
   ChevronsUpDownIcon,
   DropdownMenu,
+  DropdownMenuChoice,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -301,16 +302,10 @@ function UserMenu({ app, compact = false }: { app: AppId; compact?: boolean }) {
       <DropdownMenuItem icon={<SettingsIcon />} href={profile} onSelect={app === "sso" ? () => navigate(profile) : undefined}>
         Account settings
       </DropdownMenuItem>
+      <DropdownMenuChoice label="Theme" options={THEMES} value={theme} onChange={setTheme} />
       <DropdownMenuSeparator />
-      <DropdownMenuLabel>Theme</DropdownMenuLabel>
-      {THEMES.map((t) => (
-        <DropdownMenuItem key={t.value} icon={t.icon} onSelect={() => setTheme(t.value)} shortcut={theme === t.value ? "✓" : undefined}>
-          {t.label}
-        </DropdownMenuItem>
-      ))}
-      <DropdownMenuSeparator />
-      <DropdownMenuItem icon={<LogOutIcon />} onSelect={() => void signOut()}>
-        Sign out
+      <DropdownMenuItem icon={<LogOutIcon />} variant="destructive" onSelect={() => void signOut()}>
+        Log out
       </DropdownMenuItem>
     </DropdownMenu>
   );

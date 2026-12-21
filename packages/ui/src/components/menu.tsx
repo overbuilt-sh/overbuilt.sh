@@ -49,7 +49,7 @@ export interface DropdownMenuProps {
 
 function items(menu: HTMLElement | null): HTMLElement[] {
   if (!menu) return [];
-  return Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])'));
+  return Array.from(menu.querySelectorAll<HTMLElement>(':is([role="menuitem"], [role="menuitemradio"]):not([aria-disabled="true"])'));
 }
 
 export function DropdownMenu({ trigger, children, align = "start", side = "bottom", className, label }: DropdownMenuProps) {
@@ -216,6 +216,51 @@ export function DropdownMenuItem({ children, icon, shortcut, onSelect, href, var
     >
       {content}
     </button>
+  );
+}
+
+export interface DropdownMenuChoiceOption<T extends string> {
+  value: T;
+  label: string;
+  icon: ReactNode;
+}
+
+/**
+ * A compact row of icon choices inside a menu (role="menuitemradio"), such as
+ * light/dark/system. Choosing keeps the menu open, so the effect is visible.
+ */
+export function DropdownMenuChoice<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: DropdownMenuChoiceOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="ob-menu-choice" role="group" aria-label={label}>
+      <span className="ob-menu-choice-label">{label}</span>
+      <span className="ob-menu-choice-options">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="menuitemradio"
+            tabIndex={-1}
+            aria-checked={o.value === value}
+            aria-label={o.label}
+            title={o.label}
+            className="ob-menu-choice-option"
+            onClick={() => onChange(o.value)}
+          >
+            {o.icon}
+          </button>
+        ))}
+      </span>
+    </div>
   );
 }
 
