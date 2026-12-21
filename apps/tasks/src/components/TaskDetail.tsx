@@ -555,7 +555,7 @@ function NotesSection({ task, onSave }: { task: Task; onSave: (notes: string) =>
           />
           <div className="tk-editor-actions">
             <span className="tk-quiet">Markdown supported · ⌘Enter to save</span>
-            <Button variant="ghost" size="sm" onClick={() => setEditing(false)} disabled={saving}>
+            <Button variant="outline" size="sm" onClick={() => setEditing(false)} disabled={saving}>
               Cancel
             </Button>
             <Button size="sm" onClick={() => void save()} loading={saving}>
@@ -847,7 +847,7 @@ function CommentItem({ comment }: { comment: { id: string; author: { id: string;
               onCancel={() => setEditing(false)}
             />
             <div className="tk-editor-actions">
-              <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
+              <Button variant="outline" size="sm" onClick={() => setEditing(false)}>
                 Cancel
               </Button>
               <Button size="sm" disabled={!draft.trim()} loading={edit.isPending} onClick={() => edit.mutate(draft.trim())}>

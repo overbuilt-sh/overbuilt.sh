@@ -18,7 +18,6 @@ Each is a directory in `src/features/`:
 - `search` and `tags`: across every project.
 - `notifications`: the bell in the chrome and the page that marks them read.
 - `task`: a task on its own page at `/tasks/:id`, where emailed links point.
-- `api-explorer`: the tasks API, derived from its OpenAPI documents.
 
 Lists open a task in a side panel with `?task=<id>`, so Back closes it and the address can be shared. `src/components` holds what the features share (task rows, quick add, the task detail), and `src/lib` the pure logic, with unit tests: dates, grouping, quick-add parsing and the API normalizers.
 

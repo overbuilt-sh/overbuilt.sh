@@ -1,5 +1,4 @@
 import type { Feature } from "@overbuilt/runtime";
-import { apiExplorer } from "./api-explorer";
 import { home } from "./home";
 import { inbox } from "./inbox";
 import { notifications } from "./notifications";
@@ -10,4 +9,4 @@ import { taskPage } from "./task";
 import { upcoming } from "./upcoming";
 
 /** tasks.overbuilt.sh is this list. */
-export const features: Feature[] = [home, inbox, upcoming, search, tags, notifications, projects, taskPage, ...apiExplorer];
+export const features: Feature[] = [home, inbox, upcoming, search, tags, notifications, projects, taskPage];

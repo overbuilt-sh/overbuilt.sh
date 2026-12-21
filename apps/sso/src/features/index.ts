@@ -1,5 +1,4 @@
 import type { Feature } from "@overbuilt/runtime";
-import { apiExplorer } from "./api-explorer";
 import { apiTokens } from "./api-tokens";
 import { connectedApps } from "./connected-apps";
 import { home } from "./home";
@@ -23,5 +22,4 @@ export const features: Feature[] = [
   apiTokens,
   connectedApps,
   oauthConsent,
-  ...apiExplorer,
 ];
