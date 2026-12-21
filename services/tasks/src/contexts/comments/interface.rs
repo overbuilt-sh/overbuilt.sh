@@ -45,7 +45,7 @@ pub fn comment_dto(comment: &Comment, author: &Person) -> CommentDto {
     }
 }
 
-async fn comment_dtos(app: &App, comments: &[Comment]) -> Result<Vec<CommentDto>> {
+pub async fn comment_dtos(app: &App, comments: &[Comment]) -> Result<Vec<CommentDto>> {
     let people = app.people.many(comments.iter().map(|comment| comment.author)).await?;
     Ok(comments
         .iter()
@@ -53,7 +53,7 @@ async fn comment_dtos(app: &App, comments: &[Comment]) -> Result<Vec<CommentDto>
         .collect())
 }
 
-async fn activity_dtos(app: &App, entries: &[Logged]) -> Result<Vec<ActivityDto>> {
+pub async fn activity_dtos(app: &App, entries: &[Logged]) -> Result<Vec<ActivityDto>> {
     let people = app.people.many(entries.iter().map(|entry| entry.actor)).await?;
     Ok(entries
         .iter()

@@ -5,4 +5,4 @@ pub mod domain;
 pub mod infrastructure;
 mod interface;
 
-pub use interface::{comment_dto, router};
+pub use interface::{activity_dtos, comment_dto, comment_dtos, router};

@@ -13,7 +13,7 @@ use crate::contexts::projects::{invitation_dtos, named};
 use crate::contexts::tasks::application::TaskView;
 use crate::contexts::tasks::task_dtos;
 use crate::http::{failures, id, parse_date, person, timestamp};
-use crate::kernel::{NotificationId, Result};
+use crate::kernel::{Actor, NotificationId, Result};
 
 failures!(HomeAttentionServerError, HomeListNotificationsServerError, HomeMarkReadServerError);
 
@@ -27,6 +27,37 @@ struct Http {
 
 fn count(value: i64) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
+}
+
+/// The user's recent notifications, newest first, with how many are unread.
+pub async fn notification_list(app: &App, actor: &Actor) -> Result<NotificationList> {
+    let (notifications, unread) = app.home.notifications(actor).await?;
+    let people = app
+        .people
+        .many(notifications.iter().filter_map(|notification| notification.actor))
+        .await?;
+    Ok(NotificationList {
+        notifications: notifications
+            .iter()
+            .map(|notification| NotificationDto {
+                id: notification.id.to_string(),
+                kind: notification.kind.clone(),
+                title: notification.title.clone(),
+                body: notification.body.clone(),
+                task_id: Some(notification.task.map(|task| task.to_string())),
+                project_id: Some(notification.project.map(|project| project.to_string())),
+                actor: Some(
+                    notification
+                        .actor
+                        .and_then(|actor| people.get(&actor))
+                        .map(|found| Box::new(person(found))),
+                ),
+                read: notification.read_at.is_some(),
+                created_at: timestamp(notification.created_at),
+            })
+            .collect(),
+        unread: count(unread),
+    })
 }
 
 impl HomeApi for Http {
@@ -56,34 +87,7 @@ impl HomeApi for Http {
         _request: ListNotificationsRequest,
     ) -> Result<NotificationList, HomeListNotificationsServerError> {
         let actor = self.app.actor(&context.headers).await?;
-        let (notifications, unread) = self.app.home.notifications(&actor).await?;
-        let people = self
-            .app
-            .people
-            .many(notifications.iter().filter_map(|notification| notification.actor))
-            .await?;
-        Ok(NotificationList {
-            notifications: notifications
-                .iter()
-                .map(|notification| NotificationDto {
-                    id: notification.id.to_string(),
-                    kind: notification.kind.clone(),
-                    title: notification.title.clone(),
-                    body: notification.body.clone(),
-                    task_id: Some(notification.task.map(|task| task.to_string())),
-                    project_id: Some(notification.project.map(|project| project.to_string())),
-                    actor: Some(
-                        notification
-                            .actor
-                            .and_then(|actor| people.get(&actor))
-                            .map(|found| Box::new(person(found))),
-                    ),
-                    read: notification.read_at.is_some(),
-                    created_at: timestamp(notification.created_at),
-                })
-                .collect(),
-            unread: count(unread),
-        })
+        Ok(notification_list(&self.app, &actor).await?)
     }
 
     async fn mark_read(&self, context: RequestContext, request: MarkRead) -> Result<Accepted, HomeMarkReadServerError> {
