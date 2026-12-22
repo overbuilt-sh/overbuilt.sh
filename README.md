@@ -15,7 +15,7 @@ A to-do list for you, the people you work with, and your AI assistant.
   <img src="apps/www/src/features/tasks/tasks-light.webp" alt="A project in Overbuilt Tasks, with its tasks grouped by due date and one open beside the list.">
 </picture>
 
-- **See what needs you.** The home page shows what's overdue, due today or waiting for your reply, and why it's there.
+- **See what needs you.** The home page shows what's overdue, due today, newly assigned to you or commented on, and says why each one is there.
 - **Add things quickly.** Type `Send the invoice @fri !high #clients`, and the date, priority and tag are filled in.
 - **Work together.** Share a project by email, assign tasks, and talk about them in the comments.
 - **Keep everything in one place.** Add notes, subtasks, links and files to any task.
