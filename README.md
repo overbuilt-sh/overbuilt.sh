@@ -1,82 +1,105 @@
-<p align="center"><img src="docs/brand/overbuilt-wordmark.png" alt="Overbuilt" width="420"></p>
+<p align="center"><a href="https://overbuilt.sh"><img src="docs/brand/overbuilt-wordmark.png" alt="Overbuilt" width="420"></a></p>
 
-# overbuilt.sh
+<p align="center"><strong>Simple problems. Unreasonable engineering.</strong></p>
 
-Small, deliberately overbuilt projects, in one repository.
+<p align="center"><a href="https://overbuilt.sh">Website</a> · <a href="https://tasks.overbuilt.sh">Open Tasks</a> · <a href="#connect-your-ai-assistant">Connect your AI assistant</a></p>
 
-| Service | What | API |
-| --- | --- | --- |
-| [`identity`](services/identity) | Accounts for every app: sign-in, sessions, scoped API tokens, OAuth for MCP clients | `/identity/v1` |
-| [`tasks`](services/tasks) | A multi-user task app, with an MCP server so AI assistants can use it too | `/tasks/v1` |
+Overbuilt makes small, everyday tools and puts far more care into them than anyone asked for. The first one is **Tasks**.
 
-In production every service runs in one process, [`crates/api`](crates/api), at `api.overbuilt.sh`. Each keeps its own routes, settings, database and migrations, and they call each other over HTTP, so any of them can move out to a process of its own.
+## Tasks
 
-| App | Where | What |
-| --- | --- | --- |
-| [`sso`](apps/sso) | sso.overbuilt.sh (dev: `localhost:5173`) | Sign-in, profile, sessions, API tokens, app launcher |
-| [`tasks`](apps/tasks) | tasks.overbuilt.sh (dev: `localhost:5174`) | Projects, tasks, sharing, comments, reminders, and what needs your attention |
+A to-do list for you, the people you work with, and your AI assistant.
 
-## Layout
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/www/src/features/tasks/tasks-dark.webp">
+  <img src="apps/www/src/features/tasks/tasks-light.webp" alt="A project in Overbuilt Tasks, with its tasks grouped by due date and one open beside the list.">
+</picture>
+
+- **See what needs you.** The home page shows what's overdue, due today, newly assigned to you or commented on, and says why each one is there.
+- **Add things quickly.** Type `Send the invoice @fri !high #clients`, and the date, priority and tag are filled in.
+- **Work together.** Share a project by email, assign tasks, and talk about them in the comments.
+- **Keep everything in one place.** Add notes, subtasks, links and files to any task.
+- **Get reminded.** Pick a time to be reminded, or snooze a task until you're ready for it.
+- **Let your assistant help.** Ask it what's due this week, or have it turn your meeting notes into tasks.
+
+**[Create an account](https://sso.overbuilt.sh/sign-up?return_to=https%3A%2F%2Ftasks.overbuilt.sh%2F)** to start.
+
+## Connect your AI assistant
+
+Your assistant can read and update your tasks. Add this address to any app that supports MCP, the standard way to connect assistants to other tools:
 
 ```
-contracts/<service>/v1/   TypeSpec: the source of truth for every API (onekit)
-services/<service>/       Rust backends, one per directory, domain-driven
-crates/api                the api binary: every service in one process (api.overbuilt.sh)
-crates/kit                what every service shares: config, server, telemetry, database, CLI
-crates/kit-test           test helpers: a database per test, the service in-process, the architecture check
-crates/contracts          the onekit-generated Rust, included from gen/ (not committed)
-templates/service/        what `make new-service` copies
-packages/ui               @overbuilt/ui: design tokens, base styles, icons and React primitives
-packages/runtime          @overbuilt/runtime: features, router, data hooks, session
-packages/shell            @overbuilt/shell: the chrome every app shares (nav, app switcher, user menu)
-apps/<app>/               frontends (Vite + React), each a list of features
-docs/brand/               the logo: mark and wordmark, as SVG and PNG (in code: OverbuiltMark, OverbuiltWordmark)
+https://api.overbuilt.sh/tasks/v1/mcp
 ```
 
-## Getting started
+The first time, your browser opens so you can sign in and choose which projects it can use. There's no key to copy. You can disconnect it at any time under [Connected apps](https://sso.overbuilt.sh/connections).
 
-You need Docker, Rust 1.100+, Node.js 26 and pnpm 12.
+### Claude Code
+
+Run this, then type `/mcp` in Claude Code, pick **overbuilt** and choose **Authenticate**:
 
 ```bash
-make install
-make api                      # every service on :7080, after migrating them all
-make web-dev APP=sso     # http://localhost:5173
-make web-dev APP=tasks        # http://localhost:5174
-make web-check                # typecheck, test and build every frontend package
+claude mcp add --transport http --scope user overbuilt https://api.overbuilt.sh/tasks/v1/mcp
 ```
 
-Both apps proxy the APIs (`/identity`, `/tasks/v1`, `/.well-known`) to `:7080`; set `API_PROXY` to use another server. The session cookie is host-only on localhost, so signing in on :5173 signs you in on :5174 too. `make dev SERVICE=tasks` runs one service alone, reloading on change.
+### Claude
 
-Without a Resend key in `.env`, emails (sign-in codes and links, invitations, reminders) are printed to the log. With one, they're really sent, so use addresses you own.
+In **Settings → Connectors**, add a custom connector and paste the address.
 
-To try the MCP server, add `http://localhost:7080/tasks/v1/mcp` to an MCP client. It signs you in through the SSO app with OAuth.
+### Cursor
 
-## Deploying
+Add this to `~/.cursor/mcp.json`:
 
-Merging to `main` deploys ([`.github/workflows/deploy.yaml`](.github/workflows/deploy.yaml)):
+```json
+{
+  "mcpServers": {
+    "overbuilt": {
+      "url": "https://api.overbuilt.sh/tasks/v1/mcp"
+    }
+  }
+}
+```
 
-- **API** (`api.overbuilt.sh`): the image is built on arm, pushed to ECR as `overbuilt-api:<sha>`, and the ECS service `api` on cluster `overbuilt` is moved onto a task definition revision using it. Each task first creates any missing service databases, then runs `migrate`, then `serve`. A Cloudflare Tunnel connects once the api is healthy. If the new task doesn't come up, ECS rolls back and the job fails.
-- **Frontends**: each app is built and published to Cloudflare Pages (`overbuilt-sso` → `sso.overbuilt.sh`, `overbuilt-tasks` → `tasks.overbuilt.sh`).
-- **Release**: a GitHub release, `vX.Y.Z`, with generated notes.
+### VS Code
 
-The infrastructure (ECS, RDS, ECR, secrets, DNS) is in the `infrastructure` repo, `modules/overbuilt`. The API's settings are in [`crates/api/README.md`](crates/api/README.md). `RESEND_API_KEY` and `TUNNEL_TOKEN` live in the `overbuilt/api/env` secret. The repo's deploy secrets are `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` (the `overbuilt-deploy` user), `CLOUDFLARE_API_TOKEN` (Pages only) and `CLOUDFLARE_ACCOUNT_ID`.
+Add this to `.vscode/mcp.json`:
 
-### Building a frontend
+```json
+{
+  "servers": {
+    "overbuilt": {
+      "type": "http",
+      "url": "https://api.overbuilt.sh/tasks/v1/mcp"
+    }
+  }
+}
+```
 
-Each app builds to a static site in `apps/<app>/dist` (`make web-build`), ready for Cloudflare Pages: `public/_redirects` sends every path to `index.html` for client-side routing. Every API is served from one origin, so set these at build time:
+### OpenCode
 
-| Variable | Production | Unset (development) |
-| --- | --- | --- |
-| `VITE_API_URL` | `https://api.overbuilt.sh` | same origin, through the Vite proxy |
-| `VITE_SSO_URL` | `https://sso.overbuilt.sh` | `http://localhost:5173` |
-| `VITE_TASKS_URL` | `https://tasks.overbuilt.sh` | `http://localhost:5174` |
+Add this to `opencode.json`, then run `/mcps` to sign in:
 
-The session cookie is set on `.overbuilt.sh`, so `api.overbuilt.sh` receives it from every app; requests are sent with `credentials: "include"` and the API answers credentialed CORS for `*.overbuilt.sh`.
+```json
+{
+  "mcp": {
+    "servers": {
+      "overbuilt": {
+        "type": "remote",
+        "url": "https://api.overbuilt.sh/tasks/v1/mcp"
+      }
+    }
+  }
+}
+```
 
-`make help` lists everything; [`AGENTS.md`](AGENTS.md) explains how the pieces fit.
+### Things to ask
 
-## Licence
+- "What needs my attention today?"
+- "Add a task to the Website project to update the pricing page, due Friday."
+- "Turn these notes into tasks and assign the design ones to Maya."
 
-[AGPL-3.0](LICENSE): use it, change it and host it, and if you run a modified version for others, share your changes with them. The Overbuilt name, logo and fonts [aren't included](TRADEMARKS.md).
+## The code
 
-[Contributing](CONTRIBUTING.md) · [Reporting a security problem](SECURITY.md)
+Everything here is open source. To run it yourself or change something, start with the [development guide](docs/development.md) and [how to contribute](CONTRIBUTING.md). Found a security problem? [Tell us privately](SECURITY.md).
+
+The code is licensed under the [AGPL-3.0](LICENSE): you can use it, change it and host it, and if you run a modified version for others, you share your changes with them. The Overbuilt name, logo and fonts [aren't included](TRADEMARKS.md).
