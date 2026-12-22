@@ -22,13 +22,13 @@ import {
   SearchIcon,
   Select,
   Skeleton,
-  SparklesIcon,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
   TagInput,
   TrashIcon,
+  WorkingMark,
   XIcon,
   copyText,
   toast,
@@ -296,7 +296,7 @@ function ClaimBanner({ task }: { task: Task }) {
   const { claim, minutesLeft } = live;
   return (
     <div className="tk-claimed" role="status">
-      <SparklesIcon />
+      <WorkingMark />
       <span>
         <strong>{claim.app}</strong> is working on this{claim.person.id === me.id ? "" : ` for ${claim.person.name}`}. Other AI apps can't change it for {formatMinutes(minutesLeft)}, or longer if it keeps going.
       </span>
