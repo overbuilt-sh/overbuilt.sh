@@ -6,13 +6,14 @@
 # they're cached for a year; publish changes in a new version directory.
 # Everything else is cached for an hour.
 #
-# Needs R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (an R2 token for the bucket)
-# and the aws CLI. Files added to tasks are elsewhere (the private
+# Needs R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (an R2 token for the bucket),
+# R2_ENDPOINT and the aws CLI. Files added to tasks are elsewhere (the private
 # overbuilt-uploads bucket).
 set -euo pipefail
 
-: "${R2_ACCESS_KEY_ID:?set R2_ACCESS_KEY_ID}" "${R2_SECRET_ACCESS_KEY:?set R2_SECRET_ACCESS_KEY}"
-endpoint="${R2_ENDPOINT:-https://0abc9984c6a3fa7f9b86ffb65b949a9c.r2.cloudflarestorage.com}"
+: "${R2_ACCESS_KEY_ID:?set R2_ACCESS_KEY_ID}" "${R2_SECRET_ACCESS_KEY:?set R2_SECRET_ACCESS_KEY}" \
+  "${R2_ENDPOINT:?set R2_ENDPOINT, https://<account id>.r2.cloudflarestorage.com}"
+endpoint="$R2_ENDPOINT"
 bucket="${R2_BUCKET:-overbuilt-cdn}"
 root="$(cd "$(dirname "$0")/.." && pwd)/cdn"
 

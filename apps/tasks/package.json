@@ -2,6 +2,7 @@
   "name": "@overbuilt/tasks",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "tasks.overbuilt.sh: projects, tasks, sharing and what needs attention.",
   "scripts": {

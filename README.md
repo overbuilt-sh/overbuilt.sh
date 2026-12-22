@@ -74,3 +74,9 @@ Each app builds to a static site in `apps/<app>/dist` (`make web-build`), ready 
 The session cookie is set on `.overbuilt.sh`, so `api.overbuilt.sh` receives it from every app; requests are sent with `credentials: "include"` and the API answers credentialed CORS for `*.overbuilt.sh`.
 
 `make help` lists everything; [`AGENTS.md`](AGENTS.md) explains how the pieces fit.
+
+## Licence
+
+[AGPL-3.0](LICENSE): use it, change it and host it, and if you run a modified version for others, share your changes with them. The Overbuilt name, logo and fonts [aren't included](TRADEMARKS.md).
+
+[Contributing](CONTRIBUTING.md) · [Reporting a security problem](SECURITY.md)
