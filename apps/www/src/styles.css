@@ -118,6 +118,19 @@ a {
   color: var(--accent);
 }
 
+/* A phone has room for one link beside Sign in, and the smallest for none; the footer has them all. */
+@media (max-width: 479px) {
+  .www-header-link[href^="/#"] {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  .www-header-link {
+    display: none;
+  }
+}
+
 .www-header-cta,
 .www-button {
   font-size: 15px;
@@ -126,6 +139,7 @@ a {
   color: var(--paper);
   background: var(--ink);
   padding: 9px 16px;
+  white-space: nowrap;
   border-radius: 999px;
   transition: background 0.15s;
 }

@@ -2,7 +2,7 @@ import { OverbuiltMark, OverbuiltWordmark } from "@overbuilt/ui";
 import { EARLY_ACCESS_ID } from "../features/early-access/EarlyAccess";
 import { TASKS_ID } from "../features/tasks/Tasks";
 import { ThemeSwitch } from "../features/theme/ThemeSwitch";
-import { SIGN_IN_URL } from "../links";
+import { GITHUB_URL, SIGN_IN_URL } from "../links";
 
 export type Page = "home" | "type";
 
@@ -15,6 +15,9 @@ export function Header() {
       <nav className="www-header-nav" aria-label="Main">
         <a className="www-header-link" href={`/#${TASKS_ID}`}>
           Tasks
+        </a>
+        <a className="www-header-link" href={GITHUB_URL}>
+          GitHub
         </a>
         <a className="www-header-cta" href={SIGN_IN_URL}>
           Sign in
@@ -33,6 +36,7 @@ const COLUMNS: { title: string; links: Link[] }[] = [
       { label: "Tasks", href: `/#${TASKS_ID}` },
       { label: "Early access", href: `/#${EARLY_ACCESS_ID}` },
       { label: "Overbuilt Type", href: "/type/", page: "type" },
+      { label: "GitHub", href: GITHUB_URL },
       { label: "Sign in", href: SIGN_IN_URL },
     ],
   },
