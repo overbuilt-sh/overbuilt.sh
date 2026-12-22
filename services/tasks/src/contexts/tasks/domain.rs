@@ -146,6 +146,45 @@ pub fn notes(raw: &str) -> Result<String> {
     }
 }
 
+/// How long a claim lasts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Length {
+    /// This many minutes from each use.
+    Minutes(i32),
+    /// Until the task is closed or the claim released, however long that takes.
+    UntilDone,
+}
+
+impl Length {
+    pub const DEFAULT: Self = Self::Minutes(15);
+    pub const MAX_MINUTES: i32 = 6 * 60;
+
+    /// What an app asked for, if it did.
+    pub fn asked(minutes: Option<i32>, until_done: bool) -> Result<Option<Self>> {
+        match minutes {
+            Some(_) if until_done => Err(invalid("give either minutes or until_done, not both")),
+            None if until_done => Ok(Some(Self::UntilDone)),
+            None => Ok(None),
+            Some(minutes) if (1..=Self::MAX_MINUTES).contains(&minutes) => Ok(Some(Self::Minutes(minutes))),
+            Some(_) => Err(invalid(format!(
+                "a claim lasts 1 to {} minutes (6 hours); for longer, use until_done",
+                Self::MAX_MINUTES
+            ))),
+        }
+    }
+
+    pub fn minutes(self) -> Option<i32> {
+        match self {
+            Self::Minutes(minutes) => Some(minutes),
+            Self::UntilDone => None,
+        }
+    }
+
+    pub fn from(self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        self.minutes().map(|minutes| now + Duration::minutes(minutes.into()))
+    }
+}
+
 /// An app's hold on a task while it works on it. Only the holder knows the id,
 /// which tells apart two windows of the same app signed in as the same person.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,38 +194,26 @@ pub struct Claim {
     pub user: UserId,
     /// The app's name.
     pub agent: String,
-    /// How long it lasts from each use.
-    pub minutes: i32,
+    pub length: Length,
     pub claimed_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    /// None when it lasts until the task is done.
+    pub expires_at: Option<DateTime<Utc>>,
 }
 
 impl Claim {
-    pub const DEFAULT_MINUTES: i32 = 15;
-    pub const MAX_MINUTES: i32 = 6 * 60;
-
-    pub fn new(user: UserId, agent: &str, minutes: Option<i32>, now: DateTime<Utc>) -> Result<Self> {
-        let minutes = Self::minutes(minutes.unwrap_or(Self::DEFAULT_MINUTES))?;
-        Ok(Self {
+    pub fn new(user: UserId, agent: &str, length: Length, now: DateTime<Utc>) -> Self {
+        Self {
             id: ClaimId::generate(),
             user,
             agent: agent.to_owned(),
-            minutes,
+            length,
             claimed_at: now,
-            expires_at: now + Duration::minutes(minutes.into()),
-        })
-    }
-
-    pub fn minutes(minutes: i32) -> Result<i32> {
-        if (1..=Self::MAX_MINUTES).contains(&minutes) {
-            Ok(minutes)
-        } else {
-            Err(invalid(format!("a claim lasts 1 to {} minutes (6 hours)", Self::MAX_MINUTES)))
+            expires_at: length.from(now),
         }
     }
 
     pub fn is_live(&self, now: DateTime<Utc>) -> bool {
-        self.expires_at > now
+        self.expires_at.is_none_or(|end| end > now)
     }
 }
 
@@ -306,14 +333,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn claims_last_up_to_six_hours() {
+    fn claims_last_up_to_six_hours_or_until_done() {
         let now = Utc::now();
-        let claim = |minutes| Claim::new(UserId::generate(), "Codex", minutes, now);
-        assert_eq!(claim(None).unwrap().expires_at, now + Duration::minutes(15));
-        assert_eq!(claim(Some(360)).unwrap().expires_at, now + Duration::hours(6));
-        assert!(claim(Some(361)).is_err() && claim(Some(0)).is_err());
-        let claim = claim(None).unwrap();
-        assert!(claim.is_live(now) && !claim.is_live(claim.expires_at));
+        assert_eq!(Length::asked(None, false).unwrap(), None);
+        assert_eq!(Length::asked(Some(360), false).unwrap(), Some(Length::Minutes(360)));
+        assert_eq!(Length::asked(None, true).unwrap(), Some(Length::UntilDone));
+        for (minutes, until_done) in [(361, false), (0, false), (15, true)] {
+            assert!(Length::asked(Some(minutes), until_done).is_err());
+        }
+        let claim = |length| Claim::new(UserId::generate(), "Codex", length, now);
+        let end = now + Duration::minutes(15);
+        assert_eq!(claim(Length::DEFAULT).expires_at, Some(end));
+        assert!(claim(Length::DEFAULT).is_live(now) && !claim(Length::DEFAULT).is_live(end));
+        assert!(claim(Length::UntilDone).is_live(now + Duration::days(365)));
     }
 
     fn task() -> Task {

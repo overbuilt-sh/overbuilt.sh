@@ -107,7 +107,7 @@ export function WorkBadge({ task }: { task: Task }) {
   const live = useLiveClaim(task);
   if (live) {
     return (
-      <span className="tk-status tk-claim" title={`${live.claim.app} is working on this for ${live.claim.person.name}. ${formatMinutes(live.minutesLeft)} left unless it keeps going.`}>
+      <span className="tk-status tk-claim" title={`${live.claim.app} is working on this for ${live.claim.person.name}. ${live.minutesLeft === null ? "No time limit." : `${formatMinutes(live.minutesLeft)} left unless it keeps going.`}`}>
         <WorkingMark />
         {live.claim.app} is on it
       </span>

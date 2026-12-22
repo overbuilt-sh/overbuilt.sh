@@ -7,7 +7,7 @@ use std::sync::Arc;
 use chrono::{DateTime, NaiveDate, Utc};
 use futures_util::future::BoxFuture;
 
-pub use super::domain::{Claim, Link, Priority, Status, Task};
+pub use super::domain::{Claim, Length, Link, Priority, Status, Task};
 use super::domain::{notes, tags, title};
 use crate::contexts::feed::application::{Activity, Feed, Notification, NotificationKind};
 use crate::contexts::people::application::People;
@@ -69,9 +69,9 @@ pub trait TaskStore: Send + Sync {
     /// Gives an open task this claim and moves it to in progress, unless another
     /// claim is live (false). One atomic step, so only one of two can win.
     fn claim<'a>(&'a self, id: TaskId, claim: &'a Claim) -> BoxFuture<'a, anyhow::Result<bool>>;
-    /// Restarts a claim's clock, changing how long it lasts if `minutes` says so,
+    /// Restarts a claim's clock, changing how long it lasts if `length` says so,
     /// or else never shortening it. False if the task no longer has that claim.
-    fn renew(&self, id: TaskId, claim: ClaimId, minutes: Option<i32>, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>>;
+    fn renew(&self, id: TaskId, claim: ClaimId, length: Option<Length>, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>>;
     /// Ends the claim (that one, or any), putting the task back to do if claiming
     /// it is what started it. False if there was none.
     fn release(&self, id: TaskId, claim: Option<ClaimId>, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>>;
@@ -437,7 +437,7 @@ impl Tasks {
     }
 
     /// Claims the task for the app that's acting, or extends the claim it holds.
-    pub async fn claim(&self, actor: &Actor, id: TaskId, minutes: Option<i32>) -> Result<(ClaimId, TaskView)> {
+    pub async fn claim(&self, actor: &Actor, id: TaskId, length: Option<Length>) -> Result<(ClaimId, TaskView)> {
         let Some(agent) = &actor.agent else {
             return Err(invalid("claims are for connected apps; assign the task to yourself instead"));
         };
@@ -447,13 +447,12 @@ impl Tasks {
         }
         let now = Utc::now();
         if let Some(held) = actor.claim {
-            let minutes = minutes.map(Claim::minutes).transpose()?;
-            if !self.store.renew(id, held, minutes, now).await? {
+            if !self.store.renew(id, held, length, now).await? {
                 return Err(self.refused(actor, id).await);
             }
             return Ok((held, self.view(id).await?));
         }
-        let claim = Claim::new(actor.user, agent, minutes, now)?;
+        let claim = Claim::new(actor.user, agent, length.unwrap_or(Length::DEFAULT), now);
         if !self.store.claim(id, &claim).await? {
             return Err(self.refused(actor, id).await);
         }
@@ -527,13 +526,18 @@ impl Tasks {
                     Ok(person) => person.display_name,
                     Err(error) => return error,
                 };
-                let left = ((claim.expires_at - now).num_seconds() + 59) / 60;
+                let until = claim.expires_at.map_or_else(
+                    || "it's done, with no time limit".to_owned(),
+                    |end| {
+                        let left = ((end - now).num_seconds() + 59) / 60;
+                        format!("{} UTC, {left} min from now unless it's renewed", end.format("%H:%M"))
+                    },
+                );
                 let ended = if held.is_some() { "your claim has ended, and " } else { "" };
                 Error::Conflict(format!(
-                    "{ended}{} (for {person}) has claimed this task until {} UTC, {left} min from now unless it's renewed. \
+                    "{ended}{} (for {person}) has claimed this task until {until}. \
                      Work on something else, or comment on it; {person} can release it on the website.",
                     claim.agent,
-                    claim.expires_at.format("%H:%M"),
                 ))
             }
             (_, Some(held)) if task.claim.as_ref().is_none_or(|claim| claim.id != held) => {

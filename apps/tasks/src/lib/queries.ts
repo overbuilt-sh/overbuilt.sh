@@ -127,8 +127,8 @@ export function useToday(): string {
   return today;
 }
 
-/** The task's claim while it lasts, with the minutes it has left, kept current while on screen. */
-export function useLiveClaim(task: Pick<m.Task, "claim">): { claim: m.Claim; minutesLeft: number } | null {
+/** The task's claim while it lasts, with the minutes it has left (null: no limit), kept current while on screen. */
+export function useLiveClaim(task: Pick<m.Task, "claim">): { claim: m.Claim; minutesLeft: number | null } | null {
   const [now, setNow] = useState(() => Date.now());
   const { claim } = task;
   useEffect(() => {
@@ -138,7 +138,7 @@ export function useLiveClaim(task: Pick<m.Task, "claim">): { claim: m.Claim; min
     return () => clearInterval(timer);
   }, [claim]);
   const minutesLeft = claim ? m.claimMinutesLeft(claim, now) : 0;
-  return claim && minutesLeft > 0 ? { claim, minutesLeft } : null;
+  return claim && minutesLeft !== 0 ? { claim, minutesLeft } : null;
 }
 
 /** Changes to a task, sent as a PATCH; null clears a field. */

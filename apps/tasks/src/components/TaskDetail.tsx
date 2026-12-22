@@ -298,7 +298,7 @@ function ClaimBanner({ task }: { task: Task }) {
     <div className="tk-claimed" role="status">
       <WorkingMark />
       <span>
-        <strong>{claim.app}</strong> is working on this{claim.person.id === me.id ? "" : ` for ${claim.person.name}`}. Other AI apps can't change it for {formatMinutes(minutesLeft)}, or longer if it keeps going.
+        <strong>{claim.app}</strong> is working on this{claim.person.id === me.id ? "" : ` for ${claim.person.name}`}. Other AI apps can't change it {minutesLeft === null ? "until it's done" : `for ${formatMinutes(minutesLeft)}, or longer if it keeps going`}.
       </span>
       <Button variant="outline" size="sm" loading={release.isPending} onClick={() => release.mutate()}>
         Take it back

@@ -31,6 +31,7 @@ describe("claims", () => {
     const now = Date.parse("2026-12-22T12:00:00Z");
     expect(claimMinutesLeft({ expiresAt: "2026-12-22T12:14:01Z" }, now)).toBe(15);
     expect(claimMinutesLeft({ expiresAt: "2026-12-22T11:59:00Z" }, now)).toBe(0);
+    expect(claimMinutesLeft({ expiresAt: null }, now)).toBeNull();
     expect([1, 60, 65, 360].map(formatMinutes)).toEqual(["1 min", "1 hr", "1 hr 5 min", "6 hr"]);
   });
 });
