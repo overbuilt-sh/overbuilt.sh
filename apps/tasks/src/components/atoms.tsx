@@ -1,8 +1,9 @@
 import { Link, errorMessage } from "@overbuilt/runtime";
-import { Avatar, CheckIcon, FlagIcon, InboxIcon, cx } from "@overbuilt/ui";
+import { Avatar, CheckIcon, FlagIcon, InboxIcon, SparklesIcon, cx } from "@overbuilt/ui";
 import type { CSSProperties, ReactNode } from "react";
 import { describeDue, dueState, formatDue } from "../lib/dates";
-import { PRIORITY_LABELS, STATUS_LABELS, isCustomColor, type Person, type Priority, type Project, type ProjectColor, type Status } from "../lib/model";
+import { PRIORITY_LABELS, STATUS_LABELS, formatMinutes, isCustomColor, type Person, type Priority, type Project, type ProjectColor, type Status, type Task } from "../lib/model";
+import { useLiveClaim } from "../lib/queries";
 
 /* The small pieces every task screen shares. Styled by tasks.css. */
 
@@ -99,6 +100,20 @@ export function StatusBadge({ status }: { status: Status }) {
       {STATUS_LABELS[status]}
     </span>
   );
+}
+
+/** The status when it's worth saying, or the app working on the task while one is. */
+export function WorkBadge({ task }: { task: Task }) {
+  const live = useLiveClaim(task);
+  if (live) {
+    return (
+      <span className="tk-status tk-claim" title={`${live.claim.app} is working on this for ${live.claim.person.name}. ${formatMinutes(live.minutesLeft)} left unless it keeps going.`}>
+        <SparklesIcon />
+        {live.claim.app} is on it
+      </span>
+    );
+  }
+  return task.status === "in_progress" || task.status === "waiting" || task.status === "cancelled" ? <StatusBadge status={task.status} /> : null;
 }
 
 export function TagChip({ tag, link = true }: { tag: string; link?: boolean }) {

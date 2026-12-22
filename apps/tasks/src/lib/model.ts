@@ -59,6 +59,15 @@ export interface Link {
   title: string;
 }
 
+/** An AI app working on a task: no other app can change it until this expires. */
+export interface Claim {
+  /** The app's name, e.g. "Codex". */
+  app: string;
+  /** Who it's acting for. */
+  person: Person;
+  expiresAt: string;
+}
+
 export interface Task {
   id: string;
   projectId: string;
@@ -72,6 +81,7 @@ export interface Task {
   tags: string[];
   links: Link[];
   assignee: Person | null;
+  claim: Claim | null;
   createdBy: Person;
   reminderAt: string | null;
   snoozedUntil: string | null;
@@ -219,6 +229,7 @@ export function task(t: api.Task): Task {
     tags: t.tags ?? [],
     links: (t.links ?? []).map((l) => ({ url: l.url ?? "", title: l.title ?? "" })),
     assignee: t.assignee ? person(t.assignee) : null,
+    claim: t.claim?.expiresAt ? { app: t.claim.app || "An app", person: person(t.claim.person), expiresAt: t.claim.expiresAt } : null,
     createdBy: person(t.createdBy),
     reminderAt: t.reminderAt ?? null,
     snoozedUntil: t.snoozedUntil ?? null,
@@ -357,6 +368,18 @@ export function notification(n: api.Notification): Notification {
 
 export function isOpen(t: Pick<Task, "status">): boolean {
   return (OPEN_STATUSES as readonly string[]).includes(t.status);
+}
+
+/** Whole minutes until a claim runs out, rounded up; 0 once it has. */
+export function claimMinutesLeft(claim: Pick<Claim, "expiresAt">, now: number): number {
+  return Math.max(0, Math.ceil((new Date(claim.expiresAt).getTime() - now) / 60_000));
+}
+
+/** "12 min", "2 hr" or "1 hr 5 min". */
+export function formatMinutes(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours ? `${hours} hr` : "", rest || !hours ? `${rest} min` : ""].filter(Boolean).join(" ");
 }
 
 /** Tags as the server stores them: lower case, letters, digits, "-" and "_". */

@@ -31,6 +31,8 @@ pub enum Credential {
 pub struct Principal {
     pub user: User,
     pub credential: Credential,
+    /// An API token's name; none for sessions.
+    pub credential_name: Option<String>,
     /// Empty for sessions, which act as the user with full access.
     pub policies: Vec<Policy>,
 }
@@ -126,16 +128,21 @@ impl App {
     }
 
     pub async fn authenticate_token(&self, token: &str, now: DateTime<Utc>) -> anyhow::Result<Option<Principal>> {
-        let (user_id, credential, policies) = if token.starts_with(SESSION_PREFIX) {
+        let (user_id, credential, credential_name, policies) = if token.starts_with(SESSION_PREFIX) {
             let Some(session) = self.sessions.resolve(token, now).await? else {
                 return Ok(None);
             };
-            (session.user_id, Credential::Session(session.id), Vec::new())
+            (session.user_id, Credential::Session(session.id), None, Vec::new())
         } else if token.starts_with(API_TOKEN_PREFIX) {
             let Some(api_token) = self.tokens.resolve(token, now).await? else {
                 return Ok(None);
             };
-            (api_token.user_id, Credential::ApiToken(api_token.id), api_token.policies)
+            (
+                api_token.user_id,
+                Credential::ApiToken(api_token.id),
+                Some(api_token.name),
+                api_token.policies,
+            )
         } else {
             return Ok(None);
         };
@@ -143,6 +150,7 @@ impl App {
         Ok(user.map(|user| Principal {
             user,
             credential,
+            credential_name,
             policies,
         }))
     }
@@ -263,6 +271,7 @@ impl Access for Introspector {
                         email_verified: principal.user.email_verified(),
                         kind: kind.to_owned(),
                         credential_id: credential_id.to_string(),
+                        credential_name: principal.credential_name.clone(),
                         full_access: principal.session_id().is_some(),
                         policies: principal.policies.iter().map(policy_dto).collect(),
                     }))),

@@ -42,8 +42,19 @@ Stateless Streamable HTTP: each `POST` carries one JSON-RPC message and gets a J
 - **Signing in:** without a credential it answers 401 with `WWW-Authenticate: Bearer resource_metadata=…`. That points to `/.well-known/oauth-protected-resource/tasks/v1/mcp` (RFC 9728), which names identity as the authorization server.
 - **Tools:**
   - reading: `whoami`, `what_needs_attention`, `list_projects`, `list_tasks`, `get_task`, `list_tags`;
-  - changing: `create_project`, `create_task`, `update_task`, `complete_task`, `delete_task`, `add_comment`.
+  - changing: `create_project`, `create_task`, `update_task`, `complete_task`, `delete_task`, `add_comment`;
+  - working on a task: `claim_task`, `release_task`.
 - **Errors:** what the model can act on (not found, not allowed, invalid) comes back as a tool result with `isError: true`.
+
+## Claims
+
+So two AI apps don't work on the same task, an app claims it first (`claim_task`, or `POST /tasks/v1/tasks/{id}/claim`).
+
+- The first claim wins, decided by one conditional `UPDATE` on the task's row. It gets a claim id, and the task moves to in progress. Anyone else is told who has it and until when.
+- While it's live, changes by any API token without that id get a 409. Reading and commenting stay open to all. People on the website aren't held to claims, and can release them.
+- A claim lasts 15 minutes from its last use, or up to 6 hours if the app asks. There's no cleanup job: an expired claim just stops counting.
+- Only the claim call returns the id. It's what tells apart two windows of the same app. HTTP callers send it as `Overbuilt-Claim`; MCP tools take `claim_id`.
+- Closing the task ends its claim. Releasing it moves the task back to do, if claiming it is what started it.
 
 ## Configuration
 

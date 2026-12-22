@@ -46,6 +46,7 @@ impl Comments {
         let comment = Comment::new(task_id, actor.user, body, now)?;
         let earlier = self.store.for_task(task_id).await?;
         self.store.insert(&comment).await?;
+        self.tasks.keep_claim(actor, task_id).await?;
         self.feed
             .record(Activity::new(
                 task.project,

@@ -7,12 +7,12 @@ use std::sync::Arc;
 use chrono::{DateTime, NaiveDate, Utc};
 use futures_util::future::BoxFuture;
 
-pub use super::domain::{Link, Priority, Status, Task};
+pub use super::domain::{Claim, Link, Priority, Status, Task};
 use super::domain::{notes, tags, title};
 use crate::contexts::feed::application::{Activity, Feed, Notification, NotificationKind};
 use crate::contexts::people::application::People;
 use crate::contexts::projects::application::{ProjectView, Projects};
-use crate::kernel::{Actor, Error, Permission, ProjectId, Result, TaskId, UserId, invalid};
+use crate::kernel::{Actor, ClaimId, Error, Permission, ProjectId, Result, TaskId, UserId, invalid};
 
 /// A task with counts of what hangs off it.
 #[derive(Debug, Clone)]
@@ -39,12 +39,42 @@ pub struct TaskQuery {
     pub by_position: bool,
 }
 
+/// Who is changing a task, as far as claims go.
+#[derive(Debug, Clone, Copy)]
+pub enum Holder {
+    /// A person, who isn't held to claims.
+    Person,
+    /// An app, with the claim it says it holds.
+    App(Option<ClaimId>),
+}
+
+impl Holder {
+    fn of(actor: &Actor) -> Self {
+        match actor.agent {
+            None => Self::Person,
+            Some(_) => Self::App(actor.claim),
+        }
+    }
+}
+
 pub trait TaskStore: Send + Sync {
     fn insert<'a>(&'a self, task: &'a Task) -> BoxFuture<'a, anyhow::Result<()>>;
     fn task(&self, id: TaskId) -> BoxFuture<'_, anyhow::Result<Option<Task>>>;
     fn view(&self, id: TaskId) -> BoxFuture<'_, anyhow::Result<Option<TaskView>>>;
-    fn save<'a>(&'a self, task: &'a Task) -> BoxFuture<'a, anyhow::Result<()>>;
-    fn delete(&self, id: TaskId) -> BoxFuture<'_, anyhow::Result<()>>;
+    /// Saves everything but the claim, unless a claim keeps `holder` out (false).
+    /// Saving with a claim renews it, and closing the task ends it.
+    fn save<'a>(&'a self, task: &'a Task, holder: Holder) -> BoxFuture<'a, anyhow::Result<bool>>;
+    /// Deletes it, unless a claim on it or on a subtask keeps `holder` out (false).
+    fn delete(&self, id: TaskId, holder: Holder, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>>;
+    /// Gives an open task this claim and moves it to in progress, unless another
+    /// claim is live (false). One atomic step, so only one of two can win.
+    fn claim<'a>(&'a self, id: TaskId, claim: &'a Claim) -> BoxFuture<'a, anyhow::Result<bool>>;
+    /// Restarts a claim's clock, changing how long it lasts if `minutes` says so,
+    /// or else never shortening it. False if the task no longer has that claim.
+    fn renew(&self, id: TaskId, claim: ClaimId, minutes: Option<i32>, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>>;
+    /// Ends the claim (that one, or any), putting the task back to do if claiming
+    /// it is what started it. False if there was none.
+    fn release(&self, id: TaskId, claim: Option<ClaimId>, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>>;
     fn list<'a>(&'a self, query: &'a TaskQuery) -> BoxFuture<'a, anyhow::Result<Vec<TaskView>>>;
     fn move_subtasks(&self, parent: TaskId, project: ProjectId) -> BoxFuture<'_, anyhow::Result<()>>;
     fn next_position(&self, project: ProjectId, parent: Option<TaskId>) -> BoxFuture<'_, anyhow::Result<f64>>;
@@ -348,7 +378,7 @@ impl Tasks {
         }
 
         task.updated_at = now;
-        self.store.save(&task).await?;
+        self.save(actor, &task).await?;
         if task.project != was.project {
             self.store.move_subtasks(task.id, task.project).await?;
         }
@@ -371,7 +401,7 @@ impl Tasks {
         let mut task = self.access(actor, id, Permission::TasksEdit).await?;
         task.tags = tags(raw)?;
         task.updated_at = Utc::now();
-        self.store.save(&task).await?;
+        self.save(actor, &task).await?;
         self.view(id).await
     }
 
@@ -379,13 +409,20 @@ impl Tasks {
         let mut task = self.access(actor, id, Permission::TasksEdit).await?;
         task.set_links(links)?;
         task.updated_at = Utc::now();
-        self.store.save(&task).await?;
+        self.save(actor, &task).await?;
         self.view(id).await
     }
 
     pub async fn delete(&self, actor: &Actor, id: TaskId) -> Result<()> {
         let task = self.access(actor, id, Permission::TasksEdit).await?;
-        self.store.delete(id).await?;
+        if !self.store.delete(id, Holder::of(actor), Utc::now()).await? {
+            let refused = self.refused(actor, id).await;
+            // Its own claim is fine, so it's a subtask's.
+            return Err(match refused {
+                Error::Conflict(_) => refused,
+                _ => Error::Conflict("another app is working on one of its subtasks, so it can't be deleted now".into()),
+            });
+        }
         let summary = format!("deleted “{}”", task.title);
         self.feed
             .record(Activity::new(
@@ -397,6 +434,114 @@ impl Tasks {
                 Utc::now(),
             ))
             .await
+    }
+
+    /// Claims the task for the app that's acting, or extends the claim it holds.
+    pub async fn claim(&self, actor: &Actor, id: TaskId, minutes: Option<i32>) -> Result<(ClaimId, TaskView)> {
+        let Some(agent) = &actor.agent else {
+            return Err(invalid("claims are for connected apps; assign the task to yourself instead"));
+        };
+        let task = self.access(actor, id, Permission::TasksEdit).await?;
+        if !task.status.is_open() {
+            return Err(invalid(format!("the task is already {}", task.status.as_str())));
+        }
+        let now = Utc::now();
+        if let Some(held) = actor.claim {
+            let minutes = minutes.map(Claim::minutes).transpose()?;
+            if !self.store.renew(id, held, minutes, now).await? {
+                return Err(self.refused(actor, id).await);
+            }
+            return Ok((held, self.view(id).await?));
+        }
+        let claim = Claim::new(actor.user, agent, minutes, now)?;
+        if !self.store.claim(id, &claim).await? {
+            return Err(self.refused(actor, id).await);
+        }
+        self.feed
+            .record(Activity::new(
+                task.project,
+                Some(id),
+                actor.user,
+                "task.claimed",
+                format!("started “{}” with {agent}", task.title),
+                now,
+            ))
+            .await?;
+        Ok((claim.id, self.view(id).await?))
+    }
+
+    /// Ends a claim: an app its own, a person whichever there is. Fine if it's
+    /// already over.
+    pub async fn release(&self, actor: &Actor, id: TaskId) -> Result<TaskView> {
+        let task = self.access(actor, id, Permission::TasksEdit).await?;
+        if actor.agent.is_some() && actor.claim.is_none() {
+            return Err(invalid("say which claim to release: the id claiming the task returned"));
+        }
+        let now = Utc::now();
+        let held = if actor.agent.is_some() { actor.claim } else { None };
+        if self.store.release(id, held, now).await?
+            && let Some(claim) = task.live_claim(now)
+        {
+            let summary = match &actor.agent {
+                Some(agent) => format!("released “{}” from {agent}", task.title),
+                None => format!("took “{}” back from {}", task.title, claim.agent),
+            };
+            self.feed
+                .record(Activity::new(task.project, Some(id), actor.user, "task.released", summary, now))
+                .await?;
+        }
+        self.view(id).await
+    }
+
+    /// Keeps the claim an app holds going while it works on the task in ways that
+    /// don't change it, such as commenting.
+    pub async fn keep_claim(&self, actor: &Actor, id: TaskId) -> Result<()> {
+        if let (Some(_), Some(claim)) = (&actor.agent, actor.claim) {
+            self.store.renew(id, claim, None, Utc::now()).await?;
+        }
+        Ok(())
+    }
+
+    async fn save(&self, actor: &Actor, task: &Task) -> Result<()> {
+        if self.store.save(task, Holder::of(actor)).await? {
+            Ok(())
+        } else {
+            Err(self.refused(actor, task.id).await)
+        }
+    }
+
+    /// Why a claim kept the actor out, in words an AI app can act on.
+    async fn refused(&self, actor: &Actor, id: TaskId) -> Error {
+        let task = match self.store.task(id).await {
+            Ok(Some(task)) => task,
+            Ok(None) => return Error::NotFound("task"),
+            Err(error) => return error.into(),
+        };
+        if !task.status.is_open() && actor.claim.is_some() {
+            return Error::Conflict(format!("the claim has ended: the task is {}", task.status.as_str()));
+        }
+        let now = Utc::now();
+        match (task.live_claim(now), actor.claim) {
+            (Some(claim), held) if held != Some(claim.id) => {
+                let person = match self.people.one(claim.user).await {
+                    Ok(person) => person.display_name,
+                    Err(error) => return error,
+                };
+                let left = ((claim.expires_at - now).num_seconds() + 59) / 60;
+                let ended = if held.is_some() { "your claim has ended, and " } else { "" };
+                Error::Conflict(format!(
+                    "{ended}{} (for {person}) has claimed this task until {} UTC, {left} min from now unless it's renewed. \
+                     Work on something else, or comment on it; {person} can release it on the website.",
+                    claim.agent,
+                    claim.expires_at.format("%H:%M"),
+                ))
+            }
+            (_, Some(held)) if task.claim.as_ref().is_none_or(|claim| claim.id != held) => {
+                Error::Conflict("this claim has ended: it was released, or ran out. Claim the task again before going on.".into())
+            }
+            // It was in the way a moment ago.
+            _ => Error::Invalid("the task just changed; try again".into()),
+        }
     }
 
     /// Tags in use on the tasks the actor can see, with how many open tasks have each.

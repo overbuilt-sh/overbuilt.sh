@@ -7,8 +7,8 @@ use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, QueryBuilder};
 use uuid::Uuid;
 
-use super::application::{Link, Priority, Status, Task, TaskQuery, TaskStore, TaskView};
-use crate::kernel::{ProjectId, TaskId, UserId};
+use super::application::{Claim, Holder, Link, Priority, Status, Task, TaskQuery, TaskStore, TaskView};
+use crate::kernel::{ClaimId, ProjectId, TaskId, UserId};
 
 pub struct PgTasks {
     db: PgPool,
@@ -40,6 +40,12 @@ struct TaskRow {
     reminded_at: Option<DateTime<Utc>>,
     snoozed_until: Option<DateTime<Utc>>,
     completed_at: Option<DateTime<Utc>>,
+    claim_id: Option<Uuid>,
+    claim_user_id: Option<Uuid>,
+    claim_agent: Option<String>,
+    claim_minutes: Option<i32>,
+    claimed_at: Option<DateTime<Utc>>,
+    claim_expires_at: Option<DateTime<Utc>>,
     position: f64,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -47,6 +53,17 @@ struct TaskRow {
 
 impl TaskRow {
     fn into_task(self) -> anyhow::Result<Task> {
+        let claim = match self.claim_id {
+            None => None,
+            Some(id) => Some(Claim {
+                id: ClaimId::from_uuid(id),
+                user: UserId::from_uuid(self.claim_user_id.context("stored claim has no user")?),
+                agent: self.claim_agent.context("stored claim has no app")?,
+                minutes: self.claim_minutes.context("stored claim has no length")?,
+                claimed_at: self.claimed_at.context("stored claim has no start")?,
+                expires_at: self.claim_expires_at.context("stored claim has no end")?,
+            }),
+        };
         Ok(Task {
             id: TaskId::from_uuid(self.id),
             project: ProjectId::from_uuid(self.project_id),
@@ -66,6 +83,7 @@ impl TaskRow {
             reminded_at: self.reminded_at,
             snoozed_until: self.snoozed_until,
             completed_at: self.completed_at,
+            claim,
             position: self.position,
             created_at: self.created_at,
             updated_at: self.updated_at,
@@ -95,7 +113,7 @@ impl ViewRow {
 
 const COLUMNS: &str = "t.id, t.project_id, t.parent_id, t.title, t.notes, t.status, t.priority, t.due_date, t.tags, t.links, \
     t.assignee_id, t.assigned_by, t.assigned_at, t.created_by, t.reminder_at, t.reminded_at, t.snoozed_until, t.completed_at, \
-    t.position, t.created_at, t.updated_at";
+    t.claim_id, t.claim_user_id, t.claim_agent, t.claim_minutes, t.claimed_at, t.claim_expires_at, t.position, t.created_at, t.updated_at";
 
 /// Tasks with their subtask and comment counts.
 fn view_select() -> String {
@@ -113,6 +131,15 @@ const OPEN: &str = "('todo', 'in_progress', 'waiting')";
 /// Most urgent first: by due date, then priority, then newest.
 const BY_URGENCY: &str = " ORDER BY t.due_date ASC NULLS LAST, \
     CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, t.created_at DESC";
+
+/// `(anyone, claim)` for the two parameters of a claim check: a person passes
+/// whatever the claim; an app needs the task's claim, or for none to be live.
+fn holder_parts(holder: Holder) -> (bool, Option<Uuid>) {
+    match holder {
+        Holder::Person => (true, None),
+        Holder::App(claim) => (false, claim.map(ClaimId::as_uuid)),
+    }
+}
 
 fn ids<T: Copy>(values: &[T], uuid: impl Fn(T) -> Uuid) -> Vec<Uuid> {
     values.iter().map(|value| uuid(*value)).collect()
@@ -179,13 +206,18 @@ impl TaskStore for PgTasks {
         })
     }
 
-    fn save<'a>(&'a self, task: &'a Task) -> BoxFuture<'a, anyhow::Result<()>> {
+    fn save<'a>(&'a self, task: &'a Task, holder: Holder) -> BoxFuture<'a, anyhow::Result<bool>> {
         Box::pin(async move {
-            sqlx::query(
+            let (anyone, claim) = holder_parts(holder);
+            let saved = sqlx::query(
                 "UPDATE tasks SET project_id = $2, title = $3, notes = $4, status = $5, priority = $6, due_date = $7, tags = $8, links = $9,
                     assignee_id = $10, assigned_by = $11, assigned_at = $12, reminder_at = $13, reminded_at = $14, snoozed_until = $15,
-                    completed_at = $16, position = $17, updated_at = $18
-                 WHERE id = $1",
+                    completed_at = $16, position = $17, updated_at = $18,
+                    claim_id = CASE WHEN $5 IN ('done', 'cancelled') THEN NULL ELSE claim_id END,
+                    claim_expires_at = CASE WHEN claim_id = $20 THEN greatest(claim_expires_at, $18 + make_interval(mins => claim_minutes))
+                                            ELSE claim_expires_at END,
+                    claim_moved = claim_moved AND status = $5
+                 WHERE id = $1 AND ($19 OR claim_id = $20 OR ($20 IS NULL AND (claim_id IS NULL OR claim_expires_at <= $18)))",
             )
             .bind(task.id.as_uuid())
             .bind(task.project.as_uuid())
@@ -205,19 +237,83 @@ impl TaskStore for PgTasks {
             .bind(task.completed_at)
             .bind(task.position)
             .bind(task.updated_at)
+            .bind(anyone)
+            .bind(claim)
             .execute(&self.db)
             .await?;
-            Ok(())
+            Ok(saved.rows_affected() > 0)
         })
     }
 
-    fn delete(&self, id: TaskId) -> BoxFuture<'_, anyhow::Result<()>> {
+    fn delete(&self, id: TaskId, holder: Holder, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>> {
         Box::pin(async move {
-            sqlx::query("DELETE FROM tasks WHERE id = $1")
-                .bind(id.as_uuid())
-                .execute(&self.db)
-                .await?;
-            Ok(())
+            let (anyone, claim) = holder_parts(holder);
+            let deleted = sqlx::query(
+                "DELETE FROM tasks t WHERE t.id = $1 AND ($2 OR (
+                    (t.claim_id = $3 OR ($3 IS NULL AND (t.claim_id IS NULL OR t.claim_expires_at <= $4)))
+                    AND NOT EXISTS (SELECT 1 FROM tasks s WHERE s.parent_id = t.id AND s.claim_id IS NOT NULL AND s.claim_expires_at > $4)))",
+            )
+            .bind(id.as_uuid())
+            .bind(anyone)
+            .bind(claim)
+            .bind(now)
+            .execute(&self.db)
+            .await?;
+            Ok(deleted.rows_affected() > 0)
+        })
+    }
+
+    fn claim<'a>(&'a self, id: TaskId, claim: &'a Claim) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(async move {
+            let claimed = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE tasks SET claim_id = $2, claim_user_id = $3, claim_agent = $4, claim_minutes = $5, claimed_at = $6, claim_expires_at = $7,
+                    claim_moved = status <> 'in_progress' OR claim_moved, status = 'in_progress', updated_at = $6
+                 WHERE id = $1 AND status IN {OPEN} AND (claim_id IS NULL OR claim_expires_at <= $6)"
+            )))
+            .bind(id.as_uuid())
+            .bind(claim.id.as_uuid())
+            .bind(claim.user.as_uuid())
+            .bind(&claim.agent)
+            .bind(claim.minutes)
+            .bind(claim.claimed_at)
+            .bind(claim.expires_at)
+            .execute(&self.db)
+            .await?;
+            Ok(claimed.rows_affected() > 0)
+        })
+    }
+
+    fn renew(&self, id: TaskId, claim: ClaimId, minutes: Option<i32>, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>> {
+        Box::pin(async move {
+            let renewed = sqlx::query(
+                "UPDATE tasks SET claim_minutes = COALESCE($3, claim_minutes),
+                    claim_expires_at = CASE WHEN $3 IS NULL THEN greatest(claim_expires_at, $4 + make_interval(mins => claim_minutes))
+                                            ELSE $4 + make_interval(mins => $3) END
+                 WHERE id = $1 AND claim_id = $2",
+            )
+            .bind(id.as_uuid())
+            .bind(claim.as_uuid())
+            .bind(minutes)
+            .bind(now)
+            .execute(&self.db)
+            .await?;
+            Ok(renewed.rows_affected() > 0)
+        })
+    }
+
+    fn release(&self, id: TaskId, claim: Option<ClaimId>, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>> {
+        Box::pin(async move {
+            let released = sqlx::query(
+                "UPDATE tasks SET claim_id = NULL, claim_moved = false, updated_at = $3,
+                    status = CASE WHEN claim_moved AND status = 'in_progress' THEN 'todo' ELSE status END
+                 WHERE id = $1 AND claim_id IS NOT NULL AND ($2 IS NULL OR claim_id = $2)",
+            )
+            .bind(id.as_uuid())
+            .bind(claim.map(ClaimId::as_uuid))
+            .bind(now)
+            .execute(&self.db)
+            .await?;
+            Ok(released.rows_affected() > 0)
         })
     }
 

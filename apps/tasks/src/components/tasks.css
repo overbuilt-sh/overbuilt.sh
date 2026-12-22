@@ -242,6 +242,17 @@ a.tk-project-label:hover {
   color: var(--warning-text);
 }
 
+.tk-claim {
+  gap: 0.25rem;
+  background: var(--info-soft);
+  color: var(--info-text);
+}
+
+.tk-claim svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
 .tk-tag {
   color: var(--muted-foreground);
   white-space: nowrap;
@@ -920,6 +931,7 @@ a.tk-tag:hover {
   text-decoration-color: var(--border-strong);
 }
 
+.tk-claimed,
 .tk-snoozed {
   display: flex;
   flex-wrap: wrap;
@@ -933,12 +945,20 @@ a.tk-tag:hover {
   font-size: var(--text-sm);
 }
 
+.tk-claimed {
+  border-color: var(--info-soft-border);
+  background: var(--info-soft);
+  color: var(--info-text);
+}
+
+.tk-claimed > svg,
 .tk-snoozed > svg {
   width: 1rem;
   height: 1rem;
   flex-shrink: 0;
 }
 
+.tk-claimed > span,
 .tk-snoozed > span {
   flex: 1;
   min-width: 12rem;

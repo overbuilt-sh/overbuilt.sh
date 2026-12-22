@@ -300,6 +300,9 @@ model Principal {
   kind: "session" | "api_token";
   credential_id: string;
 
+  /** An API token's name: for one an app got through OAuth, the app's. Absent for sessions. */
+  credential_name?: string;
+
   /** Sessions act as the user and may do everything; API tokens only what their policies allow. */
   full_access: boolean;
 

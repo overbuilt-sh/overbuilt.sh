@@ -29,9 +29,9 @@ use crate::contexts::projects::{
     workspace_detail_dto, workspace_dto, workspace_invitation_dtos,
 };
 use crate::contexts::tasks::application::{Link, TaskChanges};
-use crate::contexts::tasks::{ListFilters, list, new_task, task_dtos, task_id};
+use crate::contexts::tasks::{ListFilters, claim, list, new_task, task_dtos, task_id};
 use crate::contexts::uploads::upload_json;
-use crate::http::{id, parse_date, parse_timestamp};
+use crate::http::{claim_id as parse_claim_id, id, parse_date, parse_timestamp};
 use crate::kernel::{Actor, CommentId, Error, InvitationId, NotificationId, ProjectId, UserId, WorkspaceId};
 
 const PATH: &str = "/tasks/v1/mcp";
@@ -204,6 +204,10 @@ fn initialize(params: &Value) -> Value {
             get_project lists a project's members, whose ids are what assignee_id takes; invite_to_project shares a single project. \
             Invitations the user received are in list_invitations (accept_invitation, decline_invitation); notifications in list_notifications; history in get_activity. \
             Only a project's owner can move it, and only into a workspace they're in. \
+            \n\nBefore you start working on a task yourself, claim_task it, so another assistant doesn't start on it too. The first claim wins: if the task is taken, pick another. \
+            Keep the claim_id it returns and pass it to every update_task, add_comment, complete_task and delete_task on that task; each one restarts the claim's clock. \
+            A claim runs out after 15 minutes without use; for slower work ask for up to 360 minutes. complete_task ends it, and so does release_task if you stop without finishing. \
+            A task's claim says which app has it and until when; leave those alone. Just adding, organizing or editing tasks for the user needs no claim. \
             \n\nTasks without a project go to the user's inbox. Notes and comments are GitHub-flavored Markdown; to include an image or attach any other file, upload_file it and put the Markdown it returns in them. Statuses: todo, in_progress, waiting, done, cancelled. \
             Priorities: none, low, medium, high, urgent. Dates are YYYY-MM-DD; times are RFC 3339 in UTC.",
     })
@@ -407,6 +411,35 @@ struct TaskArgs {
     task_id: String,
 }
 
+/// A task to change, with the claim held on it, if any.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClaimableArgs {
+    task_id: String,
+    claim_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClaimTaskArgs {
+    task_id: String,
+    minutes: Option<i32>,
+    claim_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReleaseTaskArgs {
+    task_id: String,
+    claim_id: String,
+}
+
+/// The actor, holding the claim a tool was given, if it was.
+fn holding(actor: &Actor, claim_id: Option<String>) -> Result<Actor, Error> {
+    let claim = claim_id.as_deref().map(parse_claim_id).transpose()?;
+    Ok(actor.clone().holding(claim.or(actor.claim)))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LinkArgs {
@@ -441,6 +474,7 @@ fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(deserializer: 
 #[serde(deny_unknown_fields)]
 struct UpdateTaskArgs {
     task_id: String,
+    claim_id: Option<String>,
     title: Option<String>,
     notes: Option<String>,
     status: Option<String>,
@@ -462,6 +496,7 @@ struct UpdateTaskArgs {
 #[serde(deny_unknown_fields)]
 struct CommentArgs {
     task_id: String,
+    claim_id: Option<String>,
     body: String,
 }
 
@@ -768,6 +803,7 @@ impl Mcp {
             }
             "update_task" => {
                 let a: UpdateTaskArgs = args(arguments)?;
+                let actor = &holding(actor, a.claim_id)?;
                 let id_ = task_id(&a.task_id)?;
                 let changes = TaskChanges {
                     title: a.title,
@@ -797,17 +833,32 @@ impl Mcp {
                         .transpose()?,
                     position: None,
                 };
-                let mut view = app.tasks.update(actor, id_, changes).await?;
+                // The rest goes last: closing the task ends the claim the others need.
                 if let Some(tags) = a.tags {
-                    view = app.tasks.set_tags(actor, id_, &tags).await?;
+                    app.tasks.set_tags(actor, id_, &tags).await?;
                 }
                 if let Some(new_links) = a.links {
-                    view = app.tasks.set_links(actor, id_, links(new_links)?).await?;
+                    app.tasks.set_links(actor, id_, links(new_links)?).await?;
                 }
+                let view = app.tasks.update(actor, id_, changes).await?;
+                to_json(&task_dtos(app, &[view]).await?.remove(0))
+            }
+            "claim_task" => {
+                let ClaimTaskArgs {
+                    task_id: raw,
+                    minutes,
+                    claim_id,
+                } = args(arguments)?;
+                to_json(&claim(app, &holding(actor, claim_id)?, task_id(&raw)?, minutes).await?)
+            }
+            "release_task" => {
+                let ReleaseTaskArgs { task_id: raw, claim_id } = args(arguments)?;
+                let view = app.tasks.release(&holding(actor, Some(claim_id))?, task_id(&raw)?).await?;
                 to_json(&task_dtos(app, &[view]).await?.remove(0))
             }
             "complete_task" => {
-                let TaskArgs { task_id: raw } = args(arguments)?;
+                let ClaimableArgs { task_id: raw, claim_id } = args(arguments)?;
+                let actor = &holding(actor, claim_id)?;
                 let changes = TaskChanges {
                     status: Some("done".into()),
                     ..TaskChanges::default()
@@ -816,13 +867,18 @@ impl Mcp {
                 to_json(&task_dtos(app, &[view]).await?.remove(0))
             }
             "delete_task" => {
-                let TaskArgs { task_id: raw } = args(arguments)?;
+                let ClaimableArgs { task_id: raw, claim_id } = args(arguments)?;
+                let actor = &holding(actor, claim_id)?;
                 app.tasks.delete(actor, task_id(&raw)?).await?;
                 json!({ "deleted": true })
             }
             "add_comment" => {
-                let CommentArgs { task_id: raw, body } = args(arguments)?;
-                let comment = app.comments.add(actor, task_id(&raw)?, &body).await?;
+                let CommentArgs {
+                    task_id: raw,
+                    claim_id,
+                    body,
+                } = args(arguments)?;
+                let comment = app.comments.add(&holding(actor, claim_id)?, task_id(&raw)?, &body).await?;
                 to_json(&comment_dto(&comment, &app.people.one(actor.user).await?))
             }
             "list_tags" => {
@@ -864,6 +920,8 @@ fn tools() -> Value {
         "type": "array", "maxItems": 20,
         "items": { "type": "object", "properties": { "url": { "type": "string" }, "title": { "type": "string" } }, "required": ["url"] },
     });
+    let claim_id =
+        json!({ "type": "string", "description": "Your claim on the task, from claim_task. Needed while you hold one; also renews it." });
     let read = json!({ "readOnlyHint": true, "openWorldHint": false });
     let write = json!({ "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false });
     // What the app renders, so agents can write notes and comments that read well there.
@@ -978,15 +1036,26 @@ fn tools() -> Value {
         { "name": "update_task", "title": "Update a task",
           "description": "Changes a task. Fields left out stay; null clears due_date, assignee_id, reminder_at or snoozed_until. tags and links replace the lists.",
           "inputSchema": object(json!({
-              "task_id": id("task"), "title": { "type": "string" }, "notes": markdown(20000), "status": status, "priority": priority,
+              "task_id": id("task"), "claim_id": claim_id, "title": { "type": "string" }, "notes": markdown(20000), "status": status, "priority": priority,
               "due_date": nullable(date("When it's due.")), "assignee_id": nullable(json!({ "type": "string" })),
               "reminder_at": nullable(time("When to remind.")), "snoozed_until": nullable(time("Hide it from attention until then.")),
               "project_id": id("project to move it to"), "tags": tags, "links": links,
           }), &["task_id"]), "annotations": write },
-        { "name": "complete_task", "title": "Complete a task", "description": "Marks a task done.",
-          "inputSchema": object(json!({ "task_id": id("task") }), &["task_id"]), "annotations": write },
+        { "name": "claim_task", "title": "Claim a task",
+          "description": "Call this before you start working on a task: it moves the task to in_progress and keeps other assistants from changing it until the claim runs out. Only one claim can win; if someone else has the task you're told who and until when, so pick another. Returns a claim_id to pass to later calls on the task. With a claim_id you already hold, extends that claim instead.",
+          "inputSchema": object(json!({
+              "task_id": id("task"),
+              "minutes": { "type": "integer", "minimum": 1, "maximum": 360, "description": "How long the claim lasts without being used. 15 unless you say otherwise; ask for more before slow work such as a long build." },
+              "claim_id": { "type": "string", "description": "Only to extend a claim you hold." },
+          }), &["task_id"]), "annotations": write },
+        { "name": "release_task", "title": "Release a task",
+          "description": "Gives up your claim on a task you're not finishing, so someone else can take it. If claiming it is what started it, it goes back to todo. Completing a task releases it by itself.",
+          "inputSchema": object(json!({ "task_id": id("task"), "claim_id": { "type": "string", "description": "Your claim, from claim_task." } }), &["task_id", "claim_id"]),
+          "annotations": write },
+        { "name": "complete_task", "title": "Complete a task", "description": "Marks a task done, which ends your claim on it.",
+          "inputSchema": object(json!({ "task_id": id("task"), "claim_id": claim_id }), &["task_id"]), "annotations": write },
         { "name": "delete_task", "title": "Delete a task", "description": "Deletes a task and its subtasks for good.",
-          "inputSchema": object(json!({ "task_id": id("task") }), &["task_id"]),
+          "inputSchema": object(json!({ "task_id": id("task"), "claim_id": claim_id }), &["task_id"]),
           "annotations": { "readOnlyHint": false, "destructiveHint": true, "openWorldHint": false } },
         { "name": "upload_file", "title": "Upload a file",
           "description": "Adds a file of any type (up to 25 MB) to a task and returns a Markdown snippet to put in that task's notes or a comment on it: PNG, JPEG, GIF and WebP images show inline, anything else is a download link. Only people who can see the task can get the file. Put the Markdown in the task's notes or a comment: files used in neither for a day are deleted.",
@@ -1012,7 +1081,7 @@ fn tools() -> Value {
           "inputSchema": object(json!({ "notification_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 200 } }), &["notification_ids"]),
           "description": "Marks notifications as read (ids from list_notifications).", "annotations": write },
         { "name": "add_comment", "title": "Comment on a task", "description": "Adds a comment (Markdown) as the user. People involved in the task are notified.",
-          "inputSchema": object(json!({ "task_id": id("task"), "body": markdown(10000) }), &["task_id", "body"]), "annotations": write },
+          "inputSchema": object(json!({ "task_id": id("task"), "claim_id": claim_id, "body": markdown(10000) }), &["task_id", "body"]), "annotations": write },
         { "name": "list_tags", "title": "List tags", "description": "Tags in use, with how many open tasks have each.",
           "inputSchema": object(json!({}), &[]), "annotations": read },
     ])

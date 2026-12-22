@@ -22,6 +22,7 @@ import {
   SearchIcon,
   Select,
   Skeleton,
+  SparklesIcon,
   Tabs,
   TabsContent,
   TabsList,
@@ -35,10 +36,10 @@ import {
 import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { commentsApi, tasksApi } from "../api";
 import { dueState, formatDueDetail, formatMoment, fromDateTimeLocal, isISODate, localToday, snoozePresets, toDateTimeLocal } from "../lib/dates";
-import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, isOpen, normalizeTag, type Link as TaskLink, type Priority, type Status, type Task, type TaskDetail as Detail } from "../lib/model";
-import { TASKS_KEY, updateTask, uploadFile, useComments, useProject, useProjects, useTask, useTaskActivity, useTasksMutation, type TaskPatch } from "../lib/queries";
+import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, formatMinutes, isOpen, normalizeTag, type Link as TaskLink, type Priority, type Status, type Task, type TaskDetail as Detail } from "../lib/model";
+import { TASKS_KEY, updateTask, uploadFile, useComments, useLiveClaim, useProject, useProjects, useTask, useTaskActivity, useTasksMutation, type TaskPatch } from "../lib/queries";
 import { Favicon } from "./Favicon";
-import { LoadError, ProjectLabel, TaskCheck } from "./atoms";
+import { LoadError, ProjectLabel, TaskCheck, WorkBadge } from "./atoms";
 import { Markdown, MarkdownInput } from "./Markdown";
 import { QuickAdd } from "./QuickAdd";
 import { useToggleDone } from "./TaskList";
@@ -203,6 +204,8 @@ function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; var
         <TitleEditor key={task.id} task={task} onSave={(title) => patch.mutate({ title })} />
       </div>
 
+      <ClaimBanner task={task} />
+
       <SnoozeBanner task={task} onUnsnooze={() => patch.mutate({ snoozedUntil: null })} />
 
       <Properties task={task} onPatch={(p) => patch.mutate(p)} />
@@ -277,6 +280,30 @@ function TitleEditor({ task, onSave }: { task: Task; onSave: (title: string) => 
         }
       }}
     />
+  );
+}
+
+/* ---------- Claim ---------- */
+
+function ClaimBanner({ task }: { task: Task }) {
+  const me = useUser();
+  const live = useLiveClaim(task);
+  const release = useTasksMutation(() => tasksApi.releaseTask({ id: task.id }), {
+    errorTitle: "Couldn't take the task back",
+    onSuccess: () => toast.success("The task is free again"),
+  });
+  if (!live) return null;
+  const { claim, minutesLeft } = live;
+  return (
+    <div className="tk-claimed" role="status">
+      <SparklesIcon />
+      <span>
+        <strong>{claim.app}</strong> is working on this{claim.person.id === me.id ? "" : ` for ${claim.person.name}`}. Other AI apps can't change it for {formatMinutes(minutesLeft)}, or longer if it keeps going.
+      </span>
+      <Button variant="outline" size="sm" loading={release.isPending} onClick={() => release.mutate()}>
+        Take it back
+      </Button>
+    </div>
   );
 }
 
@@ -646,6 +673,7 @@ function SubtasksSection({ task, subtasks, hrefFor }: { task: Task; subtasks: Ta
                 <Link to={hrefFor(s.id)} className="tk-subtask-title">
                   {s.title}
                 </Link>
+                {s.claim ? <WorkBadge task={s} /> : null}
                 {s.assignee ? <Avatar name={s.assignee.name} size="sm" label={`Assigned to ${s.assignee.name}`} /> : null}
               </li>
             ))}

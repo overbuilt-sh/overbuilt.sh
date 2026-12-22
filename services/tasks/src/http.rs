@@ -4,17 +4,24 @@
 
 use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
 use contracts::tasks::v1::types::Person as PersonDto;
-use kit::auth::{Principal, Scope};
+use kit::auth::{CredentialKind, Principal, Scope};
 
 use crate::App;
 use crate::contexts::people::application::Person;
-use crate::kernel::{Actor, Error, Grant, Permission, ProjectId, Result, UserId, invalid};
+use crate::kernel::{Actor, ClaimId, Error, Grant, Permission, ProjectId, Result, UserId, invalid};
+
+/// Carries the claim an app holds on the task it's changing.
+pub const CLAIM_HEADER: &str = "overbuilt-claim";
 
 impl App {
     /// Who the request is from, and what their credential lets them do.
     pub async fn actor(&self, headers: &axum::http::HeaderMap) -> Result<Actor> {
         let principal = self.auth.authenticate(headers).await?.ok_or(Error::Unauthenticated)?;
-        let actor = actor(&principal);
+        let claim = headers
+            .get(CLAIM_HEADER)
+            .map(|value| claim_id(value.to_str().unwrap_or_default()))
+            .transpose()?;
+        let actor = actor(&principal).holding(claim);
         self.people.remember(&actor).await?;
         Ok(actor)
     }
@@ -41,20 +48,40 @@ pub fn actor(principal: &Principal) -> Actor {
             ),
         },
     )
+    .through(match principal.kind {
+        CredentialKind::Session => None,
+        CredentialKind::ApiToken => Some(agent_name(principal.credential_name.as_deref().unwrap_or_default())),
+    })
+}
+
+/// An app's name for people: without the server it was set up for, which some
+/// add ("Claude Code (overbuilt)").
+fn agent_name(raw: &str) -> String {
+    let name = raw.trim();
+    let name = match name.split_once(" (") {
+        Some((name, rest)) if rest.ends_with(')') => name.trim(),
+        _ => name,
+    };
+    if name.is_empty() { "An app".to_owned() } else { name.to_owned() }
+}
+
+pub fn claim_id(raw: &str) -> Result<ClaimId> {
+    ClaimId::parse(raw).ok_or_else(|| invalid("that isn't a claim id: use the one claiming the task returned"))
 }
 
 /// Maps the kernel's errors onto generated error enums, which all have
-/// `Unauthorized`, `Forbidden`, `NotFound`, `InvalidRequest` and `Internal`.
+/// `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `InvalidRequest` and `Internal`.
 macro_rules! failures {
     ($($error:ident),+ $(,)?) => {$(
         impl From<$crate::kernel::Error> for $error {
             fn from(error: $crate::kernel::Error) -> Self {
-                use contracts::tasks::v1::types::{Forbidden, NotFound, Unauthorized};
+                use contracts::tasks::v1::types::{Conflict, Forbidden, NotFound, Unauthorized};
                 use $crate::kernel::Error;
                 match error {
                     Error::Unauthenticated => Self::Unauthorized(Unauthorized { message: error.to_string() }),
                     Error::Forbidden(message) => Self::Forbidden(Forbidden { message }),
                     Error::NotFound(_) => Self::NotFound(NotFound { message: error.to_string() }),
+                    Error::Conflict(message) => Self::Conflict(Conflict { message }),
                     Error::Invalid(message) => Self::InvalidRequest(message),
                     Error::Internal(cause) => Self::Internal($crate::http::log_internal(cause)),
                 }
@@ -94,5 +121,22 @@ pub fn person(person: &Person) -> PersonDto {
         id: person.id.to_string(),
         display_name: person.display_name.clone(),
         email: person.email.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::agent_name;
+
+    #[test]
+    fn apps_are_named_for_people() {
+        for (raw, name) in [
+            ("Codex", "Codex"),
+            ("Claude Code (overbuilt)", "Claude Code"),
+            ("  ", "An app"),
+            ("(odd)", "(odd)"),
+        ] {
+            assert_eq!(agent_name(raw), name);
+        }
     }
 }
