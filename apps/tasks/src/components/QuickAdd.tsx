@@ -70,7 +70,7 @@ export function QuickAdd({ projectId, parentId, placeholder = "Add a task", defa
   for (const t of parsed.tags) chips.push(`#${t}`);
 
   return (
-    <form className={cx("tk-quickadd", className)} onSubmit={submit} data-compact={compact || undefined} data-variant={variant}>
+    <form data-unsaved={value.trim() ? "" : undefined} className={cx("tk-quickadd", className)} onSubmit={submit} data-compact={compact || undefined} data-variant={variant}>
       <div className="tk-quickadd-field">
         {create.isPending ? <Spinner size="sm" label="Adding" /> : <PlusIcon aria-hidden="true" />}
         <input

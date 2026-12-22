@@ -1,6 +1,7 @@
 import { setSearchParams, useSearchParams } from "@overbuilt/runtime";
 import { ResizeHandle, Sheet, cx, useMediaQuery } from "@overbuilt/ui";
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useClickOutside } from "../lib/clickOutside";
 import { LIST_MIN, PANE_MIN, loadPaneWidth, savePaneWidth } from "./paneWidth";
 import { TaskDetail } from "./TaskDetail";
 import { useTaskHref } from "./TaskList";
@@ -12,7 +13,7 @@ const SIDE_BY_SIDE = "(min-width: 1100px)";
  * A list page's body: the list scrolls on its own, and the task named by
  * ?task= opens over its right side (or, on narrow screens, in a sheet), so
  * opening a task never loses your place. The pane's left edge drags to resize
- * it, and the width is remembered.
+ * it, and the width is remembered; a click outside closes it.
  */
 export function TaskListBody({ children, top, className }: { children: ReactNode; /** Pinned above the list, such as quick add. */ top?: ReactNode; className?: string }) {
   const query = useSearchParams();
@@ -23,6 +24,7 @@ export function TaskListBody({ children, top, className }: { children: ReactNode
   const beside = wide && Boolean(taskId);
   const split = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLElement>(null);
+  useClickOutside(pane, beside, close);
   const [width, setWidth] = useState(loadPaneWidth);
   const resize = (next: number | null) => {
     setWidth(next);
