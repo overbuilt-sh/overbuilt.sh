@@ -2,6 +2,7 @@
   "name": "@overbuilt/shell",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "The chrome every Overbuilt app shares: layouts, sidebar nav, app switcher, user menu and mobile drawer.",
   "exports": {

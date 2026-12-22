@@ -110,7 +110,7 @@ web-check: contracts ## Typecheck, test and build every frontend package
 web-build: contracts ## Build every app as a static site into apps/<app>/dist (set VITE_API_URL and friends for production)
 	pnpm --filter "./apps/*" build
 
-cdn-sync: ## Publish cdn/ to https://cdn.overbuilt.sh (needs R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY; CI does this on merge)
+cdn-sync: ## Publish cdn/ to https://cdn.overbuilt.sh (needs R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT; CI does this on merge)
 	./scripts/cdn-sync.sh
 
 new-service: ## Scaffold a service from templates/service: make new-service NAME=billing

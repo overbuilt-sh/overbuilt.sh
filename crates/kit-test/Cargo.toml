@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "Test helpers: a fresh database per test, the service running in-process, and the architecture check."
 
 [dependencies]

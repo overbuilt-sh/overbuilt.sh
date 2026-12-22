@@ -2,6 +2,7 @@
   "name": "@overbuilt/runtime",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "Features, routing, data and session for Overbuilt apps.",
   "exports": {
