@@ -1057,3 +1057,24 @@ async fn rejects_what_isnt_an_address() {
     }
     assert!(waitlist(&app).await.is_empty());
 }
+
+/// MCP clients validate this reply and give up on a null, so unset fields are left out.
+#[tokio::test]
+async fn registration_leaves_out_what_the_app_didnt_send() {
+    let app = TestApp::spawn::<Identity>().await;
+    let register = |body: Value| {
+        let app = &app;
+        async move { json(post(app, &TestApp::client(), "/identity/v1/oauth/register", body).await).await }
+    };
+    for body in [
+        json!({ "client_name": "Pretend MCP", "redirect_uris": [REDIRECT] }),
+        json!({ "redirect_uris": [REDIRECT] }),
+    ] {
+        let reply = register(body).await;
+        assert!(reply["client_id"].is_string(), "{reply}");
+        let nulls: Vec<_> = reply.as_object().unwrap().iter().filter(|(_, value)| value.is_null()).collect();
+        assert!(nulls.is_empty(), "{nulls:?}");
+    }
+    let reply = register(json!({ "redirect_uris": [REDIRECT], "client_uri": "https://example.com" })).await;
+    assert_eq!(reply["client_uri"], "https://example.com");
+}

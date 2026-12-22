@@ -151,22 +151,22 @@ async fn register(State(app): State<Arc<App>>, body: Result<Json<Registration>, 
         )
         .await
     {
-        Ok(client) => no_store(
-            (
-                StatusCode::CREATED,
-                Json(json!({
-                    "client_id": client.id.to_string(),
-                    "client_id_issued_at": client.created_at.timestamp(),
-                    "client_name": client.name,
-                    "client_uri": client.client_uri,
-                    "redirect_uris": client.redirect_uris,
-                    "grant_types": ["authorization_code", "refresh_token"],
-                    "response_types": ["code"],
-                    "token_endpoint_auth_method": "none",
-                })),
-            )
-                .into_response(),
-        ),
+        Ok(client) => {
+            let mut metadata = json!({
+                "client_id": client.id.to_string(),
+                "client_id_issued_at": client.created_at.timestamp(),
+                "client_name": client.name,
+                "redirect_uris": client.redirect_uris,
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+                "token_endpoint_auth_method": "none",
+            });
+            // Left out when unset: MCP clients reject the whole registration over a null.
+            if let Some(client_uri) = client.client_uri {
+                metadata["client_uri"] = client_uri.into();
+            }
+            no_store((StatusCode::CREATED, Json(metadata)).into_response())
+        }
         Err(error) => failed(error),
     }
 }
