@@ -16,7 +16,6 @@ import {
   EmptyState,
   ExternalLinkIcon,
   Input,
-  LinkIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
@@ -38,6 +37,7 @@ import { commentsApi, tasksApi } from "../api";
 import { dueState, formatDueDetail, formatMoment, fromDateTimeLocal, isISODate, localToday, snoozePresets, toDateTimeLocal } from "../lib/dates";
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, isOpen, normalizeTag, type Link as TaskLink, type Priority, type Status, type Task, type TaskDetail as Detail } from "../lib/model";
 import { TASKS_KEY, updateTask, uploadFile, useComments, useProject, useProjects, useTask, useTaskActivity, useTasksMutation, type TaskPatch } from "../lib/queries";
+import { Favicon } from "./Favicon";
 import { LoadError, ProjectLabel, TaskCheck } from "./atoms";
 import { Markdown, MarkdownInput } from "./Markdown";
 import { QuickAdd } from "./QuickAdd";
@@ -715,7 +715,7 @@ function LinksSection({ task }: { task: Task }) {
         <ul className="tk-links">
           {task.links.map((l, i) => (
             <li key={`${l.url}-${i}`}>
-              <LinkIcon />
+              <Favicon url={l.url} />
               <a href={l.url} target="_blank" rel="noopener noreferrer nofollow">
                 <span className="tk-link-title">{l.title || hostOf(l.url)}</span>
                 <span className="tk-link-url">{l.title ? hostOf(l.url) : l.url.replace(/^https?:\/\//, "")}</span>
