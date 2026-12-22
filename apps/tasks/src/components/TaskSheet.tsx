@@ -5,12 +5,12 @@ import { LIST_MIN, PANE_MIN, loadPaneWidth, savePaneWidth } from "./paneWidth";
 import { TaskDetail } from "./TaskDetail";
 import { useTaskHref } from "./TaskList";
 
-/** Wide enough to show a task beside its list rather than over it. */
+/** Wide enough to keep the list usable while a task is open over it. */
 const SIDE_BY_SIDE = "(min-width: 1100px)";
 
 /**
  * A list page's body: the list scrolls on its own, and the task named by
- * ?task= opens beside it (or, on narrow screens, in a panel over it), so
+ * ?task= opens over its right side (or, on narrow screens, in a sheet), so
  * opening a task never loses your place. The pane's left edge drags to resize
  * it, and the width is remembered.
  */
@@ -28,6 +28,9 @@ export function TaskListBody({ children, top, className }: { children: ReactNode
     setWidth(next);
     savePaneWidth(next);
   };
+  const maxWidth = () => (split.current?.offsetWidth ?? 0) - LIST_MIN;
+  // The width it's heading to, not the one on screen, which may be mid-animation.
+  const currentWidth = () => (width === null ? (pane.current?.offsetWidth ?? PANE_MIN) : Math.max(PANE_MIN, Math.min(width, maxWidth())));
   const style = width === null ? undefined : ({ "--tk-pane-width": `${width}px` } as CSSProperties);
   return (
     <div className="tk-split" data-open={beside || undefined} ref={split} style={style}>
@@ -40,9 +43,9 @@ export function TaskListBody({ children, top, className }: { children: ReactNode
           <ResizeHandle
             label="Resize task panel"
             controls="tk-pane"
-            size={() => pane.current?.offsetWidth ?? PANE_MIN}
+            size={currentWidth}
             min={PANE_MIN}
-            max={() => (split.current?.offsetWidth ?? 0) - LIST_MIN}
+            max={maxWidth}
             onResize={resize}
             onReset={() => resize(null)}
           />
