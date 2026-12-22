@@ -101,7 +101,25 @@ a {
   width: auto;
 }
 
-.www-header-cta {
+.www-header-nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.www-header-link {
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.www-header-link:hover {
+  color: var(--accent);
+}
+
+.www-header-cta,
+.www-button {
   font-size: 15px;
   font-weight: 500;
   text-decoration: none;
@@ -112,7 +130,8 @@ a {
   transition: background 0.15s;
 }
 
-.www-header-cta:hover {
+.www-header-cta:hover,
+.www-button:hover {
   background: var(--accent);
 }
 
@@ -123,6 +142,77 @@ a {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ tasks */
+
+.www-tasks {
+  margin-top: clamp(72px, 12vh, 136px);
+  scroll-margin-top: 32px;
+}
+
+.www-tasks strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.www-column .www-tasks-actions {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 24px 0 0;
+}
+
+.www-text-link {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  text-underline-offset: 4px;
+  text-decoration-color: var(--muted);
+}
+
+.www-text-link:hover {
+  text-decoration-color: var(--accent);
+}
+
+.www-tasks-shot {
+  max-width: 1120px;
+  margin: clamp(32px, 6vh, 56px) auto 0;
+  padding: 0 var(--gutter);
+}
+
+.www-tasks-shot img {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+}
+
+/* One picture per theme, following the footer's switch as well as the system. */
+.www-only-light {
+  display: block;
+}
+
+.www-only-dark {
+  display: none;
+}
+
+:root[data-theme="dark"] .www-only-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .www-only-dark {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .www-only-light {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .www-only-dark {
+    display: block;
+  }
 }
 
 /* ------------------------------------------------------------ early access */
