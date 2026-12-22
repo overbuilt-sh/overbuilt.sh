@@ -1078,3 +1078,55 @@ async fn registration_leaves_out_what_the_app_didnt_send() {
     let reply = register(json!({ "redirect_uris": [REDIRECT], "client_uri": "https://example.com" })).await;
     assert_eq!(reply["client_uri"], "https://example.com");
 }
+
+/// printf 'the stats key' | shasum -a 256
+const STATS_KEY_SHA256: &str = "6a8de05d1b81416cc34151f12a7f6515d0cc0bd19d7c23dba6c06555fbc6cb14";
+
+async fn stats(app: &TestApp, key: Option<&str>) -> reqwest::Response {
+    let request = TestApp::client().get(app.url("/identity/v1/stats"));
+    match key {
+        Some(key) => request.bearer_auth(key),
+        None => request,
+    }
+    .send()
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn stats_count_people_for_the_key_only() {
+    let app = TestApp::spawn_with::<Identity>(|config| config.with_setting("STATS_KEY_SHA256", STATS_KEY_SHA256)).await;
+    let (browser, _) = signed_up(&app).await;
+    signed_up(&app).await;
+    post(
+        &app,
+        &TestApp::client(),
+        "/identity/v1/waitlist",
+        json!({ "email": "ada@example.com" }),
+    )
+    .await;
+
+    assert_eq!(stats(&app, None).await.status(), 401);
+    assert_eq!(stats(&app, Some("a guess")).await.status(), 401);
+    // Being signed in isn't enough.
+    assert_eq!(browser.get(app.url("/identity/v1/stats")).send().await.unwrap().status(), 401);
+
+    let response = stats(&app, Some("the stats key")).await;
+    assert_eq!(response.status(), 200);
+    let totals = json(response).await;
+    assert_eq!(totals["users"], 2);
+    assert_eq!(totals["active_today"], 2);
+    assert_eq!(totals["active_this_week"], 2);
+    assert_eq!(totals["waitlist"], 1);
+    for series in ["signups", "waitlist_joins"] {
+        assert_eq!(totals[series].as_array().unwrap().len(), 30, "{series}");
+    }
+    assert_eq!(totals["signups"][29]["count"], 2, "today is last");
+    assert_eq!(totals["signups"][28]["count"], 0);
+}
+
+#[tokio::test]
+async fn stats_stay_shut_without_a_configured_key() {
+    let app = TestApp::spawn::<Identity>().await;
+    assert_eq!(stats(&app, Some("the stats key")).await.status(), 401);
+}

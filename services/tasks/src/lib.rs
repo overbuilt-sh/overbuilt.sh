@@ -29,6 +29,8 @@ use contexts::people::application::People;
 use contexts::people::infrastructure::PgPeople;
 use contexts::projects::application::Projects;
 use contexts::projects::infrastructure::PgProjects;
+use contexts::stats::application::Stats;
+use contexts::stats::infrastructure::PgStatsStore;
 use contexts::tasks::infrastructure::PgTasks;
 use contexts::uploads::application::{ObjectStore, Uploads};
 use contexts::uploads::infrastructure::{LocalStore, PgUploads, R2Store, Unconfigured};
@@ -46,6 +48,8 @@ pub(crate) struct App {
     pub comments: Arc<Comments>,
     pub home: Arc<Home>,
     pub uploads: Arc<Uploads>,
+    pub stats: Stats<PgStatsStore>,
+    pub stats_key: kit::stats::StatsKey,
 }
 
 impl kit::Service for Tasks {
@@ -155,6 +159,8 @@ impl kit::Service for Tasks {
             comments,
             home,
             uploads,
+            stats: Stats::new(PgStatsStore::new(db.clone())),
+            stats_key: kit::stats::StatsKey::from_config(config)?,
         });
         Ok(axum::Router::new()
             .merge(contexts::projects::router(app.clone()))
@@ -162,6 +168,7 @@ impl kit::Service for Tasks {
             .merge(contexts::comments::router(app.clone()))
             .merge(contexts::home::router(app.clone()))
             .merge(contexts::uploads::router(app.clone()))
+            .merge(contexts::stats::router(app.clone()))
             .merge(contexts::mcp::router(app, config)?))
     }
 }

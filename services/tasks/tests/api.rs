@@ -1213,3 +1213,58 @@ async fn is_healthy_and_ready() {
     assert_eq!(world.tasks.get("/healthz").await.status(), 200);
     assert_eq!(world.tasks.get("/readyz").await.status(), 200);
 }
+
+#[tokio::test]
+async fn stats_count_work_for_the_key_only() {
+    // printf 'the stats key' | shasum -a 256
+    let world = World::with(&[(
+        "STATS_KEY_SHA256",
+        "6a8de05d1b81416cc34151f12a7f6515d0cc0bd19d7c23dba6c06555fbc6cb14".into(),
+    )])
+    .await;
+    let ada = world.person("Ada").await;
+    let project: Value = ada
+        .request(Method::POST, "/projects")
+        .json(&json!({ "name": "Engine" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    for title in ["Done", "Cancelled", "Open"] {
+        let added = ada
+            .request(Method::POST, "/tasks")
+            .json(&json!({ "title": title, "project_id": project["id"] }))
+            .send()
+            .await
+            .unwrap();
+        assert!(added.status().is_success(), "{}", added.status());
+        let task: Value = added.json().await.unwrap();
+        if title != "Open" {
+            let changed = ada
+                .request(Method::PATCH, &format!("/tasks/{}", task["id"].as_str().unwrap()))
+                .json(&json!({ "status": title.to_lowercase() }))
+                .send()
+                .await
+                .unwrap();
+            assert!(changed.status().is_success(), "{}", changed.status());
+        }
+    }
+
+    assert_eq!(ada.request(Method::GET, "/stats").send().await.unwrap().status(), 401);
+    let response = TestApp::client()
+        .get(world.tasks.url("/tasks/v1/stats"))
+        .bearer_auth("the stats key")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let totals: Value = response.json().await.unwrap();
+    assert_eq!(totals["projects"], 1, "inboxes aren't counted");
+    assert_eq!(totals["shared_projects"], 0);
+    assert_eq!(totals["tasks"], 3);
+    assert_eq!(totals["completed_tasks"], 1);
+    assert_eq!(totals["added"][29]["count"], 3);
+    assert_eq!(totals["completed"][29]["count"], 1, "cancelled tasks aren't completed");
+}

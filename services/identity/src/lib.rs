@@ -19,6 +19,8 @@ use contexts::oauth::application::OAuth;
 use contexts::oauth::infrastructure::PgOAuthStore;
 use contexts::sessions::application::Sessions;
 use contexts::sessions::infrastructure::PgSessionStore;
+use contexts::stats::application::Stats;
+use contexts::stats::infrastructure::PgStatsStore;
 use contexts::tokens::application::Tokens;
 use contexts::tokens::infrastructure::PgTokenStore;
 use contexts::waitlist::application::Waitlist;
@@ -36,6 +38,8 @@ pub(crate) struct App {
     pub tokens: Arc<Tokens<PgTokenStore>>,
     pub oauth: OAuth<PgOAuthStore, PgTokenStore>,
     pub waitlist: Waitlist<PgWaitlistStore>,
+    pub stats: Stats<PgStatsStore>,
+    pub stats_key: kit::stats::StatsKey,
     pub settings: Settings,
 }
 
@@ -82,6 +86,8 @@ impl kit::Service for Identity {
             accounts: Accounts::new(PgAccountStore::new(context.db.clone()), Argon2Hasher, mailer, public_url),
             sessions: Sessions::new(PgSessionStore::new(context.db.clone())),
             waitlist: Waitlist::new(PgWaitlistStore::new(context.db.clone())),
+            stats: Stats::new(PgStatsStore::new(context.db.clone())),
+            stats_key: kit::stats::StatsKey::from_config(config)?,
             tokens,
             settings: Settings {
                 cookie_domain: config.setting("COOKIE_DOMAIN"),
@@ -95,6 +101,7 @@ impl kit::Service for Identity {
             .merge(contexts::tokens::router(app.clone()))
             .merge(contexts::oauth::router(app.clone()))
             .merge(contexts::waitlist::router(app.clone()))
+            .merge(contexts::stats::router(app.clone()))
             .merge(auth::router(app)))
     }
 }

@@ -10,6 +10,7 @@
 //! - `projects`: projects and the workspaces grouping them, members and
 //!   invitations; everyone's inbox.
 //! - `feed`: the activity log and notifications.
+//! - `stats`: totals for whoever runs the platform.
 //! - `people`: names and addresses of the people tasks has seen.
 
 pub mod comments;
@@ -18,5 +19,6 @@ pub mod home;
 pub mod mcp;
 pub mod people;
 pub mod projects;
+pub mod stats;
 pub mod tasks;
 pub mod uploads;

@@ -415,3 +415,41 @@ interface Waitlist {
    */
   @post @route("/waitlist") join(...JoinWaitlistRequest): Accepted;
 }
+
+// Stats
+
+/** How many on one UTC day. */
+model DayCount {
+  /** YYYY-MM-DD */
+  day: string;
+
+  count: int32;
+}
+
+/** Totals only: nothing here says who anyone is. */
+model AccountStats {
+  users: int32;
+  verified_users: int32;
+
+  /** People seen in the last day, in a browser or through an app or token. */
+  active_today: int32;
+
+  /** The same, over the last 7 days. */
+  active_this_week: int32;
+
+  waitlist: int32;
+
+  /** Apps people have connected and not disconnected. */
+  connected_apps: int32;
+
+  /** New accounts a day over the last 30 days, oldest first. */
+  signups: DayCount[];
+
+  /** New waitlist entries a day over the last 30 days, oldest first. */
+  waitlist_joins: DayCount[];
+}
+
+/** For whoever runs the platform, opened with the stats key (`Authorization: Bearer <key>`), not an account. */
+interface Stats {
+  @get @route("/stats") read(): AccountStats | Unauthorized;
+}

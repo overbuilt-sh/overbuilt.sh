@@ -608,3 +608,40 @@ interface Home {
     | Accepted
     | Failures;
 }
+
+// Stats
+
+/** How many on one UTC day. */
+model DayCount {
+  /** YYYY-MM-DD */
+  day: string;
+
+  count: int32;
+}
+
+/** Totals only: nothing here says who anyone is or what they wrote. */
+model TaskStats {
+  /** Not counting everyone's private inbox. */
+  projects: int32;
+
+  /** Projects with more than one member. */
+  shared_projects: int32;
+
+  workspaces: int32;
+  tasks: int32;
+  completed_tasks: int32;
+  comments: int32;
+  files: int32;
+  file_bytes: float64;
+
+  /** Tasks added a day over the last 30 days, oldest first. */
+  added: DayCount[];
+
+  /** Tasks completed a day over the last 30 days, oldest first. */
+  completed: DayCount[];
+}
+
+/** For whoever runs the platform, opened with the stats key (`Authorization: Bearer <key>`), not an account. */
+interface Stats {
+  @get @route("/stats") read(): TaskStats | Unauthorized;
+}

@@ -15,6 +15,7 @@ pub mod db;
 pub mod mail;
 pub mod platform;
 pub mod server;
+pub mod stats;
 pub mod telemetry;
 
 use std::future::Future;

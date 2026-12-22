@@ -7,10 +7,12 @@
 //! - `tokens`: scoped API tokens and the permission catalog.
 //! - `oauth`: apps acting for a user with their consent (OAuth 2.1), holding
 //!   tokens from `tokens`.
+//! - `stats`: totals for whoever runs the platform.
 //! - `waitlist`: addresses that asked for early access, from the home page.
 
 pub mod accounts;
 pub mod oauth;
 pub mod sessions;
+pub mod stats;
 pub mod tokens;
 pub mod waitlist;
