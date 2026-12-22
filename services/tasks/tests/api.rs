@@ -1423,6 +1423,84 @@ async fn a_claim_that_ran_out_is_free_to_take() {
 }
 
 #[tokio::test]
+async fn a_claim_can_last_until_the_task_is_done() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    let token = ada.token(json!([{ "permissions": WORK_ON_TASKS, "resources": ["*"] }])).await;
+    let parent = ada.task(json!({ "title": "Rewrite", "tags": [], "links": [] })).await;
+    let parent = parent["id"].as_str().unwrap();
+    let task = ada
+        .task(json!({ "parent_id": parent, "title": "Port it", "tags": [], "links": [] }))
+        .await;
+    let id = task["id"].as_str().unwrap();
+    let open_ended = |value: &Value| value.get("expires_at").is_none_or(Value::is_null);
+
+    let both = json!({ "task_id": id, "minutes": 5, "until_done": true });
+    assert!(mcp_refused(&world, &token, "claim_task", both).await.contains("not both"));
+    let claimed = mcp_tool(&world, &token, "claim_task", json!({ "task_id": id, "until_done": true })).await;
+    let claim = claimed["claim_id"].as_str().unwrap();
+    assert!(open_ended(&claimed) && open_ended(&claimed["task"]["claim"]));
+    assert_eq!(claimed["task"]["claim"]["app"], "test");
+
+    // Nobody else gets in, however it's tried.
+    for (tool, arguments) in [
+        ("claim_task", json!({ "task_id": id })),
+        ("update_task", json!({ "task_id": id, "title": "Mine" })),
+        ("complete_task", json!({ "task_id": id })),
+    ] {
+        let refused = mcp_refused(&world, &token, tool, arguments).await;
+        assert!(refused.contains("until it's done, with no time limit"), "{tool}: {refused}");
+    }
+    let refused = mcp_refused(&world, &token, "delete_task", json!({ "task_id": parent })).await;
+    assert!(refused.contains("one of its subtasks"), "{refused}");
+
+    // Using it doesn't give it an end; asking for one does, and back again.
+    let used = mcp_tool(
+        &world,
+        &token,
+        "update_task",
+        json!({ "task_id": id, "claim_id": claim, "priority": "high" }),
+    )
+    .await;
+    assert!(used["claim"].is_object() && open_ended(&used["claim"]));
+    mcp_tool(
+        &world,
+        &token,
+        "add_comment",
+        json!({ "task_id": id, "claim_id": claim, "body": "Halfway" }),
+    )
+    .await;
+    let limited = mcp_tool(
+        &world,
+        &token,
+        "claim_task",
+        json!({ "task_id": id, "claim_id": claim, "minutes": 30 }),
+    )
+    .await;
+    assert!(!open_ended(&limited));
+    let again = mcp_tool(
+        &world,
+        &token,
+        "claim_task",
+        json!({ "task_id": id, "claim_id": claim, "until_done": true }),
+    )
+    .await;
+    assert!(open_ended(&again));
+
+    // A person can still take it back.
+    ada.ok(Method::DELETE, &format!("/tasks/{id}/claim"), None).await;
+    let claimed = mcp_tool(&world, &token, "claim_task", json!({ "task_id": id, "until_done": true })).await;
+    let done = mcp_tool(
+        &world,
+        &token,
+        "complete_task",
+        json!({ "task_id": id, "claim_id": claimed["claim_id"] }),
+    )
+    .await;
+    assert!(done.get("claim").is_none_or(Value::is_null));
+}
+
+#[tokio::test]
 async fn is_healthy_and_ready() {
     let world = World::new().await;
     assert_eq!(world.tasks.get("/healthz").await.status(), 200);

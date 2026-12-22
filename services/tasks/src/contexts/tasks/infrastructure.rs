@@ -7,7 +7,7 @@ use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, QueryBuilder};
 use uuid::Uuid;
 
-use super::application::{Claim, Holder, Link, Priority, Status, Task, TaskQuery, TaskStore, TaskView};
+use super::application::{Claim, Holder, Length, Link, Priority, Status, Task, TaskQuery, TaskStore, TaskView};
 use crate::kernel::{ClaimId, ProjectId, TaskId, UserId};
 
 pub struct PgTasks {
@@ -59,9 +59,9 @@ impl TaskRow {
                 id: ClaimId::from_uuid(id),
                 user: UserId::from_uuid(self.claim_user_id.context("stored claim has no user")?),
                 agent: self.claim_agent.context("stored claim has no app")?,
-                minutes: self.claim_minutes.context("stored claim has no length")?,
+                length: self.claim_minutes.map_or(Length::UntilDone, Length::Minutes),
                 claimed_at: self.claimed_at.context("stored claim has no start")?,
-                expires_at: self.claim_expires_at.context("stored claim has no end")?,
+                expires_at: self.claim_expires_at,
             }),
         };
         Ok(Task {
@@ -251,7 +251,7 @@ impl TaskStore for PgTasks {
             let deleted = sqlx::query(
                 "DELETE FROM tasks t WHERE t.id = $1 AND ($2 OR (
                     (t.claim_id = $3 OR ($3 IS NULL AND (t.claim_id IS NULL OR t.claim_expires_at <= $4)))
-                    AND NOT EXISTS (SELECT 1 FROM tasks s WHERE s.parent_id = t.id AND s.claim_id IS NOT NULL AND s.claim_expires_at > $4)))",
+                    AND NOT EXISTS (SELECT 1 FROM tasks s WHERE s.parent_id = t.id AND s.claim_id IS NOT NULL AND (s.claim_expires_at IS NULL OR s.claim_expires_at > $4))))",
             )
             .bind(id.as_uuid())
             .bind(anyone)
@@ -274,7 +274,7 @@ impl TaskStore for PgTasks {
             .bind(claim.id.as_uuid())
             .bind(claim.user.as_uuid())
             .bind(&claim.agent)
-            .bind(claim.minutes)
+            .bind(claim.length.minutes())
             .bind(claim.claimed_at)
             .bind(claim.expires_at)
             .execute(&self.db)
@@ -283,17 +283,18 @@ impl TaskStore for PgTasks {
         })
     }
 
-    fn renew(&self, id: TaskId, claim: ClaimId, minutes: Option<i32>, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>> {
+    fn renew(&self, id: TaskId, claim: ClaimId, length: Option<Length>, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>> {
         Box::pin(async move {
             let renewed = sqlx::query(
-                "UPDATE tasks SET claim_minutes = COALESCE($3, claim_minutes),
-                    claim_expires_at = CASE WHEN $3 IS NULL THEN greatest(claim_expires_at, $4 + make_interval(mins => claim_minutes))
-                                            ELSE $4 + make_interval(mins => $3) END
+                "UPDATE tasks SET claim_minutes = CASE WHEN $3 THEN $4 ELSE claim_minutes END,
+                    claim_expires_at = CASE WHEN $3 THEN $5 ELSE greatest(claim_expires_at, $6 + make_interval(mins => claim_minutes)) END
                  WHERE id = $1 AND claim_id = $2",
             )
             .bind(id.as_uuid())
             .bind(claim.as_uuid())
-            .bind(minutes)
+            .bind(length.is_some())
+            .bind(length.and_then(Length::minutes))
+            .bind(length.and_then(|length| length.from(now)))
             .bind(now)
             .execute(&self.db)
             .await?;

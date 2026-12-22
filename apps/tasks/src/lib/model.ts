@@ -65,7 +65,8 @@ export interface Claim {
   app: string;
   /** Who it's acting for. */
   person: Person;
-  expiresAt: string;
+  /** Null when it lasts until the task is done. */
+  expiresAt: string | null;
 }
 
 export interface Task {
@@ -229,7 +230,7 @@ export function task(t: api.Task): Task {
     tags: t.tags ?? [],
     links: (t.links ?? []).map((l) => ({ url: l.url ?? "", title: l.title ?? "" })),
     assignee: t.assignee ? person(t.assignee) : null,
-    claim: t.claim?.expiresAt ? { app: t.claim.app || "An app", person: person(t.claim.person), expiresAt: t.claim.expiresAt } : null,
+    claim: t.claim ? { app: t.claim.app || "An app", person: person(t.claim.person), expiresAt: t.claim.expiresAt ?? null } : null,
     createdBy: person(t.createdBy),
     reminderAt: t.reminderAt ?? null,
     snoozedUntil: t.snoozedUntil ?? null,
@@ -370,8 +371,9 @@ export function isOpen(t: Pick<Task, "status">): boolean {
   return (OPEN_STATUSES as readonly string[]).includes(t.status);
 }
 
-/** Whole minutes until a claim runs out, rounded up; 0 once it has. */
-export function claimMinutesLeft(claim: Pick<Claim, "expiresAt">, now: number): number {
+/** Whole minutes until a claim runs out, rounded up; 0 once it has, null if it has no time limit. */
+export function claimMinutesLeft(claim: Pick<Claim, "expiresAt">, now: number): number | null {
+  if (!claim.expiresAt) return null;
   return Math.max(0, Math.ceil((new Date(claim.expiresAt).getTime() - now) / 60_000));
 }
 

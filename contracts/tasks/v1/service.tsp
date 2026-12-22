@@ -335,7 +335,9 @@ model Claim {
   person: Person;
 
   claimed_at: utcDateTime;
-  expires_at: utcDateTime;
+
+  /** Null when it lasts until the task is done or released. */
+  expires_at?: utcDateTime | null;
 }
 
 model Task {
@@ -467,13 +469,18 @@ model ClaimTask {
   @minValue(1)
   @maxValue(360)
   minutes?: int32;
+
+  /** Instead of minutes: no time limit, until the task is closed or the claim released. */
+  until_done?: boolean;
 }
 
 model ClaimedTask {
   /** Send it as `Overbuilt-Claim` with changes to the task. Only the app that made the claim gets it. */
   claim_id: string;
 
-  expires_at: utcDateTime;
+  /** Null when it lasts until the task is done or released. */
+  expires_at?: utcDateTime | null;
+
   task: Task;
 }
 

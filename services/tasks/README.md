@@ -52,7 +52,7 @@ So two AI apps don't work on the same task, an app claims it first (`claim_task`
 
 - The first claim wins, decided by one conditional `UPDATE` on the task's row. It gets a claim id, and the task moves to in progress. Anyone else is told who has it and until when.
 - While it's live, changes by any API token without that id get a 409. Reading and commenting stay open to all. People on the website aren't held to claims, and can release them.
-- A claim lasts 15 minutes from its last use, or up to 6 hours if the app asks. There's no cleanup job: an expired claim just stops counting.
+- A claim lasts 15 minutes from its last use, or up to 6 hours if the app asks. With `until_done` it has no end: only closing the task, releasing the claim or a person taking it back ends it. There's no cleanup job: an expired claim just stops counting.
 - Only the claim call returns the id. It's what tells apart two windows of the same app. HTTP callers send it as `Overbuilt-Claim`; MCP tools take `claim_id`.
 - Closing the task ends its claim. Releasing it moves the task back to do, if claiming it is what started it.
 

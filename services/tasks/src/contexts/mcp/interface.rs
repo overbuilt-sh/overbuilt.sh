@@ -206,7 +206,8 @@ fn initialize(params: &Value) -> Value {
             Only a project's owner can move it, and only into a workspace they're in. \
             \n\nBefore you start working on a task yourself, claim_task it, so another assistant doesn't start on it too. The first claim wins: if the task is taken, pick another. \
             Keep the claim_id it returns and pass it to every update_task, add_comment, complete_task and delete_task on that task; each one restarts the claim's clock. \
-            A claim runs out after 15 minutes without use; for slower work ask for up to 360 minutes. complete_task ends it, and so does release_task if you stop without finishing. \
+            A claim runs out after 15 minutes without use; for slower work ask for up to 360 minutes, or for until_done when you can't tell how long it will take. \
+            complete_task ends a claim, and so does release_task if you stop without finishing: never leave an until_done claim behind, as it doesn't run out by itself. \
             A task's claim says which app has it and until when; leave those alone. Just adding, organizing or editing tasks for the user needs no claim. \
             \n\nTasks without a project go to the user's inbox. Notes and comments are GitHub-flavored Markdown; to include an image or attach any other file, upload_file it and put the Markdown it returns in them. Statuses: todo, in_progress, waiting, done, cancelled. \
             Priorities: none, low, medium, high, urgent. Dates are YYYY-MM-DD; times are RFC 3339 in UTC.",
@@ -424,6 +425,8 @@ struct ClaimableArgs {
 struct ClaimTaskArgs {
     task_id: String,
     minutes: Option<i32>,
+    #[serde(default)]
+    until_done: bool,
     claim_id: Option<String>,
 }
 
@@ -847,9 +850,10 @@ impl Mcp {
                 let ClaimTaskArgs {
                     task_id: raw,
                     minutes,
+                    until_done,
                     claim_id,
                 } = args(arguments)?;
-                to_json(&claim(app, &holding(actor, claim_id)?, task_id(&raw)?, minutes).await?)
+                to_json(&claim(app, &holding(actor, claim_id)?, task_id(&raw)?, minutes, until_done).await?)
             }
             "release_task" => {
                 let ReleaseTaskArgs { task_id: raw, claim_id } = args(arguments)?;
@@ -1046,7 +1050,8 @@ fn tools() -> Value {
           "inputSchema": object(json!({
               "task_id": id("task"),
               "minutes": { "type": "integer", "minimum": 1, "maximum": 360, "description": "How long the claim lasts without being used. 15 unless you say otherwise; ask for more before slow work such as a long build." },
-              "claim_id": { "type": "string", "description": "Only to extend a claim you hold." },
+              "until_done": { "type": "boolean", "description": "Keep the claim with no time limit, until you complete or release the task. For long work of unknown length; it won't free itself if you stop, so always finish with complete_task or release_task. Instead of minutes." },
+              "claim_id": { "type": "string", "description": "Only to extend a claim you hold, or change how long it lasts." },
           }), &["task_id"]), "annotations": write },
         { "name": "release_task", "title": "Release a task",
           "description": "Gives up your claim on a task you're not finishing, so someone else can take it. If claiming it is what started it, it goes back to todo. Completing a task releases it by itself.",

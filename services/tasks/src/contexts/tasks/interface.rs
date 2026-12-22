@@ -11,7 +11,7 @@ use contracts::tasks::v1::types::{
     Tag, TagList, Task as TaskDto, TaskDetail as TaskDetailDto, TaskId as TaskIdRequest, TaskList, UpdateTask,
 };
 
-use super::application::{Link, NewTask, Status, TaskChanges, TaskQuery, TaskView};
+use super::application::{Length, Link, NewTask, Status, TaskChanges, TaskQuery, TaskView};
 use crate::App;
 use crate::contexts::projects::project_dtos;
 use crate::http::{failures, id, parse_date, parse_timestamp, person, timestamp};
@@ -83,7 +83,7 @@ pub async fn task_dtos(app: &App, views: &[TaskView]) -> Result<Vec<TaskDto>> {
                         app: claim.agent.clone(),
                         person: found(claim.user),
                         claimed_at: timestamp(claim.claimed_at),
-                        expires_at: timestamp(claim.expires_at),
+                        expires_at: Some(claim.expires_at.map(timestamp)),
                     })
                 })),
                 created_by: found(task.created_by),
@@ -106,12 +106,12 @@ async fn one_task(app: &App, view: &TaskView) -> Result<TaskDto> {
 }
 
 /// Claims a task, or extends the claim the actor holds.
-pub async fn claim(app: &App, actor: &Actor, task: TaskId, minutes: Option<i32>) -> Result<ClaimedTask> {
-    let (claim, view) = app.tasks.claim(actor, task, minutes).await?;
-    let expires_at = view.task.claim.as_ref().map_or_else(Utc::now, |claim| claim.expires_at);
+pub async fn claim(app: &App, actor: &Actor, task: TaskId, minutes: Option<i32>, until_done: bool) -> Result<ClaimedTask> {
+    let (claim, view) = app.tasks.claim(actor, task, Length::asked(minutes, until_done)?).await?;
+    let expires_at = view.task.claim.as_ref().and_then(|claim| claim.expires_at);
     Ok(ClaimedTask {
         claim_id: claim.to_string(),
-        expires_at: timestamp(expires_at),
+        expires_at: Some(expires_at.map(timestamp)),
         task: Some(Box::new(one_task(app, &view).await?)),
     })
 }
@@ -299,7 +299,14 @@ impl TasksApi for Http {
 
     async fn claim_task(&self, context: RequestContext, request: ClaimTask) -> Result<ClaimedTask, TasksClaimTaskServerError> {
         let actor = self.app.actor(&context.headers).await?;
-        Ok(claim(&self.app, &actor, task_id(&request.id)?, request.minutes).await?)
+        Ok(claim(
+            &self.app,
+            &actor,
+            task_id(&request.id)?,
+            request.minutes,
+            request.until_done.unwrap_or(false),
+        )
+        .await?)
     }
 
     async fn release_task(&self, context: RequestContext, request: TaskIdRequest) -> Result<TaskDto, TasksReleaseTaskServerError> {

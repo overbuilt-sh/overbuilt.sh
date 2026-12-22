@@ -103,7 +103,7 @@ Add this to `opencode.json`, then run `/mcps` to sign in:
 
 Before an assistant starts on a task, it claims it. The first one gets it, and the others are told it's taken and move on. You'll see who's working on what on the website, and you can take a task back at any time.
 
-If an assistant stops halfway, its claim runs out by itself after 15 minutes. It can ask for up to 6 hours for longer work.
+If an assistant stops halfway, its claim runs out by itself after 15 minutes. For longer work it can ask for up to 6 hours, or keep the task until it's done. A task kept that way stays taken until the assistant finishes or you take it back.
 
 ## The code
 
