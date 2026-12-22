@@ -96,7 +96,14 @@ Add this to `opencode.json`, then run `/mcps` to sign in:
 
 - "What needs my attention today?"
 - "Add a task to the Website project to update the pricing page, due Friday."
+- "Pick the next task in the Website project and do it."
 - "Turn these notes into tasks and assign the design ones to Maya."
+
+### Using more than one assistant
+
+Before an assistant starts on a task, it claims it. The first one gets it, and the others are told it's taken and move on. You'll see who's working on what on the website, and you can take a task back at any time.
+
+If an assistant stops halfway, its claim runs out by itself after 15 minutes. It can ask for up to 6 hours for longer work.
 
 ## The code
 

@@ -5,7 +5,7 @@ import { formatMoment } from "../lib/dates";
 import type { Section } from "../lib/grouping";
 import { isOpen, type Project, type Status, type Task } from "../lib/model";
 import { updateTask, useTasksMutation, useToday } from "../lib/queries";
-import { Count, DueLabel, PersonAvatar, PriorityFlag, ProjectLabel, StatusBadge, TagChip, TaskCheck } from "./atoms";
+import { Count, DueLabel, PersonAvatar, PriorityFlag, ProjectLabel, TagChip, TaskCheck, WorkBadge } from "./atoms";
 
 /** The current URL with ?task=<id>, so opening a task is a history entry and Back closes it. */
 export function useTaskHref(): (taskId: string) => string {
@@ -76,7 +76,7 @@ export function TaskRow({ task, project, chips, done, onToggle, href, hideDue }:
         <span className="tk-row-title">{task.title}</span>
         <span className="tk-row-meta">
           {chips}
-          {task.status === "in_progress" || task.status === "waiting" || task.status === "cancelled" ? <StatusBadge status={task.status} /> : null}
+          <WorkBadge task={task} />
           {task.dueDate && !hideDue ? <DueLabel due={task.dueDate} today={today} done={done} /> : null}
           <PriorityFlag priority={task.priority} />
           {project ? <ProjectLabel project={project} link={false} /> : null}

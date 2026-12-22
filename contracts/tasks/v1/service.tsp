@@ -13,6 +13,10 @@ using TypeSpec.Http;
  * Requests are authenticated by identity: the `ob_session` cookie, or an API
  * token as `Authorization: Bearer`. Tokens need the `tasks.*` permission for
  * what they do, on `tasks.project:<id>` or on every project.
+ *
+ * An app can claim a task while it works on it. Until the claim expires, other
+ * apps' changes to the task are refused with 409; the claim's holder sends its id
+ * as `Overbuilt-Claim`, which also renews it. People aren't held to claims.
  */
 namespace tasks.v1;
 
@@ -33,6 +37,13 @@ model Forbidden {
 @error
 model NotFound {
   @statusCode _: 404;
+  message: string;
+}
+
+/** An app has claimed the task, or the claim sent has ended. */
+@error
+model Conflict {
+  @statusCode _: 409;
   message: string;
 }
 
@@ -156,7 +167,7 @@ model MemberRef {
   @path user_id: string;
 }
 
-alias Failures = Unauthorized | Forbidden | NotFound;
+alias Failures = Unauthorized | Forbidden | NotFound | Conflict;
 
 /** Projects, their members, and invitations to share them. */
 interface Projects {
@@ -315,6 +326,18 @@ model Link {
   @maxLength(200) title?: string;
 }
 
+/** An AI app working on a task. Until it expires, no other app can change the task. */
+model Claim {
+  /** The app's name, e.g. "Codex". */
+  app: string;
+
+  /** Who the app is acting for. */
+  person: Person;
+
+  claimed_at: utcDateTime;
+  expires_at: utcDateTime;
+}
+
 model Task {
   id: string;
   project_id: string;
@@ -336,6 +359,10 @@ model Task {
   tags: string[];
   links: Link[];
   assignee?: Person | null;
+
+  /** The app working on it now, if one has claimed it. */
+  claim?: Claim | null;
+
   created_by: Person;
   reminder_at?: utcDateTime | null;
   snoozed_until?: utcDateTime | null;
@@ -433,6 +460,23 @@ model UpdateTask {
   position?: float64;
 }
 
+model ClaimTask {
+  @path id: string;
+
+  /** How long the claim lasts without being used: up to 6 hours. Defaults to 15 minutes. */
+  @minValue(1)
+  @maxValue(360)
+  minutes?: int32;
+}
+
+model ClaimedTask {
+  /** Send it as `Overbuilt-Claim` with changes to the task. Only the app that made the claim gets it. */
+  claim_id: string;
+
+  expires_at: utcDateTime;
+  task: Task;
+}
+
 model SetTags {
   @path id: string;
 
@@ -465,6 +509,14 @@ interface Tasks {
 
   @put @route("/tasks/{id}/tags") setTags(...SetTags): Task | Failures;
   @put @route("/tasks/{id}/links") setLinks(...SetLinks): Task | Failures;
+
+  /** Claims the task for the calling app and moves it to in_progress; the first claim wins. With `Overbuilt-Claim`, extends that claim. */
+  @post @route("/tasks/{id}/claim") claimTask(...ClaimTask):
+    | ClaimedTask
+    | Failures;
+
+  /** Ends a claim: an app its own, a person any. */
+  @delete @route("/tasks/{id}/claim") releaseTask(...TaskId): Task | Failures;
 
   /** Deletes the task and its subtasks. */
   @delete @route("/tasks/{id}") deleteTask(...TaskId): Accepted | Failures;

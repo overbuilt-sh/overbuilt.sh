@@ -40,6 +40,9 @@ pub struct Principal {
     pub email_verified: bool,
     pub kind: CredentialKind,
     pub credential_id: String,
+    /// An API token's name (an OAuth app's own name); none for sessions.
+    #[serde(default)]
+    pub credential_name: Option<String>,
     /// Sessions act as the user; tokens only as their policies allow.
     pub full_access: bool,
     #[serde(default)]
@@ -207,6 +210,7 @@ mod tests {
                 CredentialKind::ApiToken
             },
             credential_id: "x".into(),
+            credential_name: None,
             full_access,
             policies,
         }

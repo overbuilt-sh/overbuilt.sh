@@ -1,20 +1,21 @@
 use std::sync::Arc;
 
+use chrono::Utc;
 use contracts::tasks::v1::server::{
-    RequestContext, Tasks as TasksApi, TasksCreateTaskServerError, TasksDeleteTaskServerError, TasksGetTaskServerError,
-    TasksListTagsServerError, TasksListTasksServerError, TasksSetLinksServerError, TasksSetTagsServerError, TasksUpdateTaskServerError,
-    tasks_router,
+    RequestContext, Tasks as TasksApi, TasksClaimTaskServerError, TasksCreateTaskServerError, TasksDeleteTaskServerError,
+    TasksGetTaskServerError, TasksListTagsServerError, TasksListTasksServerError, TasksReleaseTaskServerError, TasksSetLinksServerError,
+    TasksSetTagsServerError, TasksUpdateTaskServerError, tasks_router,
 };
 use contracts::tasks::v1::types::{
-    Accepted, CreateTask, Link as LinkDto, ListTagsRequest, ListTasksRequest, SetLinks, SetTags, Tag, TagList, Task as TaskDto,
-    TaskDetail as TaskDetailDto, TaskId as TaskIdRequest, TaskList, UpdateTask,
+    Accepted, Claim as ClaimDto, ClaimTask, ClaimedTask, CreateTask, Link as LinkDto, ListTagsRequest, ListTasksRequest, SetLinks, SetTags,
+    Tag, TagList, Task as TaskDto, TaskDetail as TaskDetailDto, TaskId as TaskIdRequest, TaskList, UpdateTask,
 };
 
 use super::application::{Link, NewTask, Status, TaskChanges, TaskQuery, TaskView};
 use crate::App;
 use crate::contexts::projects::project_dtos;
 use crate::http::{failures, id, parse_date, parse_timestamp, person, timestamp};
-use crate::kernel::{ProjectId, Result, TaskId, UserId};
+use crate::kernel::{Actor, ProjectId, Result, TaskId, UserId};
 
 failures!(
     TasksListTasksServerError,
@@ -23,6 +24,8 @@ failures!(
     TasksUpdateTaskServerError,
     TasksSetTagsServerError,
     TasksSetLinksServerError,
+    TasksClaimTaskServerError,
+    TasksReleaseTaskServerError,
     TasksDeleteTaskServerError,
     TasksListTagsServerError,
 );
@@ -37,9 +40,16 @@ struct Http {
 
 /// Tasks as the API shows them, with the people they mention.
 pub async fn task_dtos(app: &App, views: &[TaskView]) -> Result<Vec<TaskDto>> {
+    let now = Utc::now();
     let mentioned: Vec<UserId> = views
         .iter()
-        .flat_map(|view: &TaskView| [Some(view.task.created_by), view.task.assignee])
+        .flat_map(|view: &TaskView| {
+            [
+                Some(view.task.created_by),
+                view.task.assignee,
+                view.task.live_claim(now).map(|claim| claim.user),
+            ]
+        })
         .flatten()
         .collect();
     let people = app.people.many(mentioned).await?;
@@ -67,6 +77,15 @@ pub async fn task_dtos(app: &App, views: &[TaskView]) -> Result<Vec<TaskDto>> {
                     })
                     .collect(),
                 assignee: Some(task.assignee.and_then(found)),
+                // Never its id: that's what lets an app act on the claim.
+                claim: Some(task.live_claim(now).map(|claim| {
+                    Box::new(ClaimDto {
+                        app: claim.agent.clone(),
+                        person: found(claim.user),
+                        claimed_at: timestamp(claim.claimed_at),
+                        expires_at: timestamp(claim.expires_at),
+                    })
+                })),
                 created_by: found(task.created_by),
                 reminder_at: Some(task.reminder_at.map(timestamp)),
                 snoozed_until: Some(task.snoozed_until.map(timestamp)),
@@ -84,6 +103,17 @@ pub async fn task_dtos(app: &App, views: &[TaskView]) -> Result<Vec<TaskDto>> {
 
 async fn one_task(app: &App, view: &TaskView) -> Result<TaskDto> {
     Ok(task_dtos(app, std::slice::from_ref(view)).await?.remove(0))
+}
+
+/// Claims a task, or extends the claim the actor holds.
+pub async fn claim(app: &App, actor: &Actor, task: TaskId, minutes: Option<i32>) -> Result<ClaimedTask> {
+    let (claim, view) = app.tasks.claim(actor, task, minutes).await?;
+    let expires_at = view.task.claim.as_ref().map_or_else(Utc::now, |claim| claim.expires_at);
+    Ok(ClaimedTask {
+        claim_id: claim.to_string(),
+        expires_at: timestamp(expires_at),
+        task: Some(Box::new(one_task(app, &view).await?)),
+    })
 }
 
 pub fn task_id(raw: &str) -> Result<TaskId> {
@@ -107,7 +137,7 @@ pub struct ListFilters {
 }
 
 /// Lists tasks for the actor by the API's filters.
-pub async fn list(app: &App, actor: &crate::kernel::Actor, filters: ListFilters) -> Result<Vec<TaskView>> {
+pub async fn list(app: &App, actor: &Actor, filters: ListFilters) -> Result<Vec<TaskView>> {
     let project = filters
         .project
         .as_deref()
@@ -264,6 +294,17 @@ impl TasksApi for Http {
             .tasks
             .set_links(&actor, task_id(&request.id)?, links(request.links)?)
             .await?;
+        Ok(one_task(&self.app, &view).await?)
+    }
+
+    async fn claim_task(&self, context: RequestContext, request: ClaimTask) -> Result<ClaimedTask, TasksClaimTaskServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        Ok(claim(&self.app, &actor, task_id(&request.id)?, request.minutes).await?)
+    }
+
+    async fn release_task(&self, context: RequestContext, request: TaskIdRequest) -> Result<TaskDto, TasksReleaseTaskServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let view = self.app.tasks.release(&actor, task_id(&request.id)?).await?;
         Ok(one_task(&self.app, &view).await?)
     }
 

@@ -6,4 +6,4 @@ pub mod domain;
 pub mod infrastructure;
 mod interface;
 
-pub use interface::{ListFilters, list, new_task, router, task_dtos, task_id};
+pub use interface::{ListFilters, claim, list, new_task, router, task_dtos, task_id};

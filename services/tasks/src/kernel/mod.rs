@@ -45,7 +45,8 @@ id!(
     CommentId,
     InvitationId,
     NotificationId,
-    UploadId
+    UploadId,
+    ClaimId
 );
 
 /// What an API token can be allowed to do in tasks. Sessions may do all of it.
@@ -105,6 +106,10 @@ pub struct Actor {
     pub email: String,
     pub email_verified: bool,
     pub display_name: String,
+    /// The app acting for them, by name; none when they're here themselves.
+    pub agent: Option<String>,
+    /// The claim on a task the app says it holds.
+    pub claim: Option<ClaimId>,
     grants: Vec<(Permission, Grant)>,
 }
 
@@ -120,8 +125,21 @@ impl Actor {
             email,
             email_verified,
             display_name,
+            agent: None,
+            claim: None,
             grants,
         }
+    }
+
+    /// Acting through an app, rather than in person.
+    pub fn through(mut self, agent: Option<String>) -> Self {
+        self.agent = agent;
+        self
+    }
+
+    pub fn holding(mut self, claim: Option<ClaimId>) -> Self {
+        self.claim = claim;
+        self
     }
 
     pub fn grant(&self, permission: Permission) -> &Grant {
@@ -173,6 +191,9 @@ pub enum Error {
     Forbidden(String),
     #[error("{0}")]
     Invalid(String),
+    /// Someone else has the task.
+    #[error("{0}")]
+    Conflict(String),
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }

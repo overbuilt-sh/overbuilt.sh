@@ -1207,6 +1207,221 @@ async fn mcp_manages_workspaces_and_their_members() {
     assert!(!array(&projects, "projects").iter().any(|p| p["id"] == project_id));
 }
 
+/// Calls an MCP tool that must be refused, and returns why.
+async fn mcp_refused(world: &World, token: &str, name: &str, arguments: Value) -> String {
+    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
+    let answer: Value = mcp(world, Some(token), message).await.json().await.unwrap();
+    assert_eq!(answer["result"]["isError"], true, "{name}: {answer}");
+    answer["result"]["structuredContent"]["error"].as_str().unwrap().to_owned()
+}
+
+const WORK_ON_TASKS: [&str; 4] = ["tasks.tasks.read", "tasks.tasks.edit", "tasks.comments.read", "tasks.comments.edit"];
+
+#[tokio::test]
+async fn one_app_at_a_time_works_on_a_claimed_task() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    // Two windows of the same app are one credential; only the claim id tells them apart.
+    let token = ada.token(json!([{ "permissions": WORK_ON_TASKS, "resources": ["*"] }])).await;
+    let task = ada.task(json!({ "title": "Fix the build", "tags": [], "links": [] })).await;
+    let id = task["id"].as_str().unwrap();
+    assert!(task.get("claim").is_none_or(Value::is_null));
+
+    let claimed = mcp_tool(&world, &token, "claim_task", json!({ "task_id": id })).await;
+    let claim = claimed["claim_id"].as_str().unwrap();
+    assert_eq!(claimed["task"]["status"], "in_progress");
+    assert_eq!(claimed["task"]["claim"]["app"], "test");
+    assert_eq!(claimed["task"]["claim"]["person"]["display_name"], "Ada");
+
+    // Without the claim: no second claim, no changes. The refusal says who has it.
+    let refused = mcp_refused(&world, &token, "claim_task", json!({ "task_id": id })).await;
+    assert!(refused.contains("test (for Ada) has claimed this task until"), "{refused}");
+    for (tool, arguments) in [
+        ("update_task", json!({ "task_id": id, "title": "Mine now" })),
+        ("update_task", json!({ "task_id": id, "tags": ["mine"] })),
+        ("complete_task", json!({ "task_id": id })),
+        ("delete_task", json!({ "task_id": id })),
+        (
+            "complete_task",
+            json!({ "task_id": id, "claim_id": "01a29581-5f46-73fd-a55a-a58ee86bd8e6" }),
+        ),
+    ] {
+        let refused = mcp_refused(&world, &token, tool, arguments).await;
+        assert!(refused.contains("has claimed this task"), "{tool}: {refused}");
+    }
+    let over_http = TestApp::client()
+        .patch(world.tasks.url(&format!("/tasks/v1/tasks/{id}")))
+        .bearer_auth(&token)
+        .json(&json!({ "title": "Mine now" }));
+    assert_eq!(over_http.send().await.unwrap().status(), 409);
+
+    // Reading and commenting stay open, and never show the claim's id.
+    mcp_tool(&world, &token, "add_comment", json!({ "task_id": id, "body": "Need a hand?" })).await;
+    let seen = mcp_tool(&world, &token, "get_task", json!({ "task_id": id })).await;
+    assert_eq!(seen["task"]["title"], "Fix the build");
+    assert!(!seen.to_string().contains(claim));
+
+    // With it, everything works, in one call too, and completing ends the claim.
+    let done = mcp_tool(
+        &world,
+        &token,
+        "update_task",
+        json!({ "task_id": id, "claim_id": claim, "tags": ["ci"], "links": [{ "url": "https://overbuilt.sh" }], "status": "done" }),
+    )
+    .await;
+    assert_eq!((done["status"].as_str(), &done["tags"]), (Some("done"), &json!(["ci"])));
+    assert!(done.get("claim").is_none_or(Value::is_null));
+    let refused = mcp_refused(
+        &world,
+        &token,
+        "update_task",
+        json!({ "task_id": id, "claim_id": claim, "title": "More" }),
+    )
+    .await;
+    assert!(refused.contains("the claim has ended: the task is done"), "{refused}");
+    let refused = mcp_refused(&world, &token, "claim_task", json!({ "task_id": id })).await;
+    assert!(refused.contains("already done"), "{refused}");
+}
+
+#[tokio::test]
+async fn only_one_of_many_claims_wins() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    let token = ada.token(json!([{ "permissions": WORK_ON_TASKS, "resources": ["*"] }])).await;
+    let task = ada.task(json!({ "title": "Popular", "tags": [], "links": [] })).await;
+    let url = world.tasks.url(&format!("/tasks/v1/tasks/{}/claim", task["id"].as_str().unwrap()));
+    let attempts = (0..20).map(|_| {
+        let request = TestApp::client().post(&url).bearer_auth(&token).json(&json!({}));
+        tokio::spawn(async move { request.send().await.unwrap().status().as_u16() })
+    });
+    let mut statuses = Vec::new();
+    for attempt in attempts.collect::<Vec<_>>() {
+        statuses.push(attempt.await.unwrap());
+    }
+    statuses.sort_unstable();
+    assert_eq!(statuses[0], 200);
+    assert!(statuses[1..].iter().all(|status| *status == 409), "{statuses:?}");
+}
+
+#[tokio::test]
+async fn claims_are_renewed_released_and_overridden() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    let token = ada.token(json!([{ "permissions": WORK_ON_TASKS, "resources": ["*"] }])).await;
+    let task = ada.task(json!({ "title": "Long build", "tags": [], "links": [] })).await;
+    let id = task["id"].as_str().unwrap();
+    let path = format!("/tasks/{id}/claim");
+    let minutes_left = |value: &Value| {
+        let at = chrono::DateTime::parse_from_rfc3339(value.as_str().unwrap()).unwrap();
+        (at.timestamp() - chrono::Utc::now().timestamp() + 30) / 60
+    };
+
+    // Up to six hours, and using the claim never shortens it.
+    let too_long = json!({ "task_id": id, "minutes": 361 });
+    assert!(mcp_refused(&world, &token, "claim_task", too_long).await.contains("6 hours"));
+    let claimed = mcp_tool(&world, &token, "claim_task", json!({ "task_id": id })).await;
+    let claim = claimed["claim_id"].as_str().unwrap().to_owned();
+    assert_eq!(minutes_left(&claimed["expires_at"]), 15);
+    let extended = mcp_tool(
+        &world,
+        &token,
+        "claim_task",
+        json!({ "task_id": id, "claim_id": claim, "minutes": 360 }),
+    )
+    .await;
+    assert_eq!(
+        (extended["claim_id"].as_str(), minutes_left(&extended["expires_at"])),
+        (Some(claim.as_str()), 360)
+    );
+    mcp_tool(
+        &world,
+        &token,
+        "add_comment",
+        json!({ "task_id": id, "claim_id": claim, "body": "Building" }),
+    )
+    .await;
+    assert_eq!(
+        minutes_left(&ada.get(&format!("/tasks/{id}")).await["task"]["claim"]["expires_at"]),
+        360
+    );
+
+    // Released, it's to do again, and the next one can have it.
+    let released = mcp_tool(&world, &token, "release_task", json!({ "task_id": id, "claim_id": claim })).await;
+    assert_eq!(released["status"], "todo");
+    assert!(released.get("claim").is_none_or(Value::is_null));
+    let claimed = mcp_tool(&world, &token, "claim_task", json!({ "task_id": id })).await;
+    let claim = claimed["claim_id"].as_str().unwrap().to_owned();
+
+    // People aren't held to claims, don't make them, and can end them.
+    let renamed = ada.patch(&format!("/tasks/{id}"), json!({ "title": "Longer build" })).await;
+    assert_eq!(renamed["claim"]["app"], "test");
+    assert_eq!(ada.status(Method::POST, &path, Some(json!({}))).await, 400);
+    let taken = ada.ok(Method::DELETE, &path, None).await;
+    assert_eq!(taken["status"], "todo");
+    let refused = mcp_refused(&world, &token, "complete_task", json!({ "task_id": id, "claim_id": claim })).await;
+    assert!(refused.contains("this claim has ended"), "{refused}");
+    let activity = ada.get(&format!("/tasks/{id}/activity")).await;
+    let summaries: Vec<&str> = array(&activity, "activity")
+        .iter()
+        .map(|entry| entry["summary"].as_str().unwrap())
+        .collect();
+    assert!(summaries.contains(&"started “Long build” with test"), "{summaries:?}");
+    assert!(summaries.contains(&"took “Longer build” back from test"), "{summaries:?}");
+
+    // A read-only token can't claim.
+    let reader = ada
+        .token(json!([{ "permissions": ["tasks.tasks.read"], "resources": ["*"] }]))
+        .await;
+    mcp_refused(&world, &reader, "claim_task", json!({ "task_id": id })).await;
+}
+
+#[tokio::test]
+async fn a_claim_that_ran_out_is_free_to_take() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    let token = ada.token(json!([{ "permissions": WORK_ON_TASKS, "resources": ["*"] }])).await;
+    let expire = async |id: &str| {
+        sqlx::query("UPDATE tasks SET claim_expires_at = now() - interval '1 second' WHERE id = $1::uuid")
+            .bind(id)
+            .execute(&world.tasks.db.pool)
+            .await
+            .unwrap();
+    };
+    let parent = ada.task(json!({ "title": "Release", "tags": [], "links": [] })).await;
+    let parent = parent["id"].as_str().unwrap();
+    let task = ada
+        .task(json!({ "parent_id": parent, "title": "Changelog", "tags": [], "links": [] }))
+        .await;
+    let id = task["id"].as_str().unwrap();
+    let first = mcp_tool(&world, &token, "claim_task", json!({ "task_id": id })).await["claim_id"].clone();
+
+    // Deleting the parent would take the claimed subtask with it.
+    let refused = mcp_refused(&world, &token, "delete_task", json!({ "task_id": parent })).await;
+    assert!(refused.contains("one of its subtasks"), "{refused}");
+
+    // Run out but not taken: gone from view, and its holder can pick up again.
+    expire(id).await;
+    let seen = ada.get(&format!("/tasks/{id}")).await;
+    assert!(seen["task"].get("claim").is_none_or(Value::is_null));
+    mcp_tool(
+        &world,
+        &token,
+        "update_task",
+        json!({ "task_id": id, "claim_id": first, "priority": "high" }),
+    )
+    .await;
+    mcp_refused(&world, &token, "claim_task", json!({ "task_id": id })).await;
+
+    // Run out and taken: the first holder is told, and can't change it.
+    expire(id).await;
+    let second = mcp_tool(&world, &token, "claim_task", json!({ "task_id": id })).await["claim_id"].clone();
+    let refused = mcp_refused(&world, &token, "complete_task", json!({ "task_id": id, "claim_id": first })).await;
+    assert!(refused.starts_with("your claim has ended, and test (for Ada)"), "{refused}");
+    // Claiming is still what started it, so releasing puts it back.
+    let released = mcp_tool(&world, &token, "release_task", json!({ "task_id": id, "claim_id": second })).await;
+    assert_eq!(released["status"], "todo");
+}
+
 #[tokio::test]
 async fn is_healthy_and_ready() {
     let world = World::new().await;

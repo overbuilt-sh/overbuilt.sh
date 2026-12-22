@@ -1,8 +1,8 @@
 //! A task: something to do, in a project, perhaps a subtask of another.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 
-use crate::kernel::{ProjectId, Result, TaskId, UserId, invalid};
+use crate::kernel::{ClaimId, ProjectId, Result, TaskId, UserId, invalid};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -146,6 +146,50 @@ pub fn notes(raw: &str) -> Result<String> {
     }
 }
 
+/// An app's hold on a task while it works on it. Only the holder knows the id,
+/// which tells apart two windows of the same app signed in as the same person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Claim {
+    pub id: ClaimId,
+    /// Who the app acts for.
+    pub user: UserId,
+    /// The app's name.
+    pub agent: String,
+    /// How long it lasts from each use.
+    pub minutes: i32,
+    pub claimed_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
+impl Claim {
+    pub const DEFAULT_MINUTES: i32 = 15;
+    pub const MAX_MINUTES: i32 = 6 * 60;
+
+    pub fn new(user: UserId, agent: &str, minutes: Option<i32>, now: DateTime<Utc>) -> Result<Self> {
+        let minutes = Self::minutes(minutes.unwrap_or(Self::DEFAULT_MINUTES))?;
+        Ok(Self {
+            id: ClaimId::generate(),
+            user,
+            agent: agent.to_owned(),
+            minutes,
+            claimed_at: now,
+            expires_at: now + Duration::minutes(minutes.into()),
+        })
+    }
+
+    pub fn minutes(minutes: i32) -> Result<i32> {
+        if (1..=Self::MAX_MINUTES).contains(&minutes) {
+            Ok(minutes)
+        } else {
+            Err(invalid(format!("a claim lasts 1 to {} minutes (6 hours)", Self::MAX_MINUTES)))
+        }
+    }
+
+    pub fn is_live(&self, now: DateTime<Utc>) -> bool {
+        self.expires_at > now
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Task {
     pub id: TaskId,
@@ -167,6 +211,8 @@ pub struct Task {
     pub reminded_at: Option<DateTime<Utc>>,
     pub snoozed_until: Option<DateTime<Utc>>,
     pub completed_at: Option<DateTime<Utc>>,
+    /// The last claim on it, which may have expired: see [`Task::live_claim`].
+    pub claim: Option<Claim>,
     pub position: f64,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -200,6 +246,7 @@ impl Task {
             reminded_at: None,
             snoozed_until: None,
             completed_at: None,
+            claim: None,
             position,
             created_at: now,
             updated_at: now,
@@ -245,6 +292,10 @@ impl Task {
         self.assignee.unwrap_or(self.created_by)
     }
 
+    pub fn live_claim(&self, now: DateTime<Utc>) -> Option<&Claim> {
+        self.claim.as_ref().filter(|claim| claim.is_live(now))
+    }
+
     pub fn is_snoozed(&self, now: DateTime<Utc>) -> bool {
         self.snoozed_until.is_some_and(|until| until > now)
     }
@@ -252,9 +303,18 @@ impl Task {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Duration;
-
     use super::*;
+
+    #[test]
+    fn claims_last_up_to_six_hours() {
+        let now = Utc::now();
+        let claim = |minutes| Claim::new(UserId::generate(), "Codex", minutes, now);
+        assert_eq!(claim(None).unwrap().expires_at, now + Duration::minutes(15));
+        assert_eq!(claim(Some(360)).unwrap().expires_at, now + Duration::hours(6));
+        assert!(claim(Some(361)).is_err() && claim(Some(0)).is_err());
+        let claim = claim(None).unwrap();
+        assert!(claim.is_live(now) && !claim.is_live(claim.expires_at));
+    }
 
     fn task() -> Task {
         Task::new(
