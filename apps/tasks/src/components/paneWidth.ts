@@ -2,7 +2,7 @@
 
 const KEY = "overbuilt-tasks-pane-width";
 export const PANE_MIN = 352;
-/** The list beside the pane never gets narrower than this. */
+/** At least this much of the list stays visible beside the pane. */
 export const LIST_MIN = 360;
 
 export function loadPaneWidth(): number | null {

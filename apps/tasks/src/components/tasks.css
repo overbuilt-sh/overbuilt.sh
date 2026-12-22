@@ -744,19 +744,17 @@ a.tk-tag:hover {
 /* ---------- Detail ---------- */
 
 /*
- * A list page: the list scrolls on its own; an open task sits beside it on
- * wide screens (TaskListBody), so the two scroll independently.
+ * A list page: the list scrolls on its own; an open task floats over
+ * its right side on wide screens (TaskListBody). The list keeps its full width,
+ * so opening or resizing the pane never moves it.
  */
 .tk-split {
+  position: relative;
+  overflow: clip;
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-}
-
-/* --tk-pane-width is set when the pane has been dragged; the list keeps 22.5rem. */
-.tk-split[data-open] {
-  grid-template-columns: minmax(0, 1fr) min(var(--tk-pane-width, clamp(26rem, 42%, 40rem)), calc(100% - 22.5rem));
 }
 
 .tk-list-scroll {
@@ -765,12 +763,28 @@ a.tk-tag:hover {
   overscroll-behavior: contain;
 }
 
+/*
+ * --tk-pane-width is set when the pane has been dragged; 22.5rem of the list
+ * always stays visible. The width eases, so a drag glides after the pointer and
+ * keyboard steps and resets don't jump.
+ */
 .tk-pane {
-  position: relative;
-  min-height: 0;
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 3;
+  box-sizing: border-box;
+  width: min(var(--tk-pane-width, clamp(26rem, 42%, 40rem)), calc(100% - 22.5rem));
   display: flex;
+  background: var(--background);
   border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  transition: width var(--duration) var(--ease-out);
   animation: tk-pane-in var(--duration) var(--ease-out);
+}
+
+/* Shorter while dragging: smooth, but still under the pointer. */
+:root[data-ob-resizing] .tk-pane {
+  transition-duration: 90ms;
 }
 
 @keyframes tk-pane-in {
@@ -783,6 +797,7 @@ a.tk-tag:hover {
 @media (prefers-reduced-motion: reduce) {
   .tk-pane {
     animation: none;
+    transition: none;
   }
 }
 
