@@ -1,29 +1,25 @@
 import { OverbuiltMark, OverbuiltWordmark } from "@overbuilt/ui";
 import { EARLY_ACCESS_ID } from "../features/early-access/EarlyAccess";
+import { TASKS_ID } from "../features/tasks/Tasks";
 import { ThemeSwitch } from "../features/theme/ThemeSwitch";
+import { SIGN_IN_URL } from "../links";
 
 export type Page = "home" | "type";
 
-export function Header({ page }: { page: Page }) {
+export function Header() {
   return (
     <header className="www-header">
       <a href="/" className="www-brand" aria-label="Overbuilt home">
         <OverbuiltWordmark />
       </a>
-      <a
-        className="www-header-cta"
-        href={page === "home" ? `#${EARLY_ACCESS_ID}` : `/#${EARLY_ACCESS_ID}`}
-        onClick={(e) => {
-          // On the home page, scroll to the form and put the cursor in it.
-          const input = document.getElementById("early-email");
-          if (!input) return;
-          e.preventDefault();
-          input.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
-          input.focus({ preventScroll: true });
-        }}
-      >
-        Get early access
-      </a>
+      <nav className="www-header-nav" aria-label="Main">
+        <a className="www-header-link" href={`/#${TASKS_ID}`}>
+          Tasks
+        </a>
+        <a className="www-header-cta" href={SIGN_IN_URL}>
+          Sign in
+        </a>
+      </nav>
     </header>
   );
 }
@@ -34,8 +30,10 @@ const COLUMNS: { title: string; links: Link[] }[] = [
   {
     title: "Overbuilt",
     links: [
+      { label: "Tasks", href: `/#${TASKS_ID}` },
       { label: "Early access", href: `/#${EARLY_ACCESS_ID}` },
       { label: "Overbuilt Type", href: "/type/", page: "type" },
+      { label: "Sign in", href: SIGN_IN_URL },
     ],
   },
 ];
