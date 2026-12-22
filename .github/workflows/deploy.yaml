@@ -1,6 +1,7 @@
-# Every push to main ships: the api to ECS, the frontends (sso, tasks, and www
-# on overbuilt.sh) to Cloudflare Pages, cdn/ to R2 (cdn.overbuilt.sh), then a
-# GitHub release. The api deploy works as
+# A push to main ships what changed since the last release: the api to ECS, the
+# frontends (sso, tasks, and www on overbuilt.sh) to Cloudflare Pages, cdn/ to
+# R2 (cdn.overbuilt.sh), then a GitHub release. Comparing with the release, not
+# the previous commit, picks up whatever a failed or skipped run didn't ship. The api deploy works as
 # Partials' does: push the image tagged with the commit (and latest), register
 # a task definition revision using it, and point the service at it. The
 # infrastructure lives in the overbuilt-sh/infrastructure repo
@@ -26,8 +27,24 @@ env:
   ECS_TASK_FAMILY: overbuilt-api
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.changed.outputs.api }}
+      cdn: ${{ steps.changed.outputs.cdn }}
+      web: ${{ steps.changed.outputs.web }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - id: changed
+        run: ./scripts/changed.sh "$(git tag --list 'v*' --sort=-v:refname | head -n 1)" | tee -a "$GITHUB_OUTPUT"
+
   api:
     name: API
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
     # The service runs on Graviton, so build natively on arm.
     runs-on: ubuntu-24.04-arm
     steps:
@@ -42,22 +59,37 @@ jobs:
       - id: ecr
         uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+
+      - name: Generate contracts
+        run: |
+          npm install -g pnpm@12.29.0
+          pnpm install --frozen-lockfile --filter overbuilt
+          pnpm exec onkt build
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      # Compiled here rather than in Docker, so the dependencies stay cached
+      # between runs. The binary then stands in for the Dockerfile's build stage.
+      - name: Build
+        run: |
+          cargo build --release --locked -p api
+          install -D target/release/api dist/out/service
 
       - id: image
-        run: echo "ref=${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
-
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          platforms: linux/arm64
-          build-args: SERVICE=api
-          push: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          tags: |
-            ${{ steps.image.outputs.ref }}
-            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+        name: Push the image
+        env:
+          REPOSITORY: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}
+        run: |
+          REF="$REPOSITORY:${GITHUB_SHA::8}"
+          docker buildx build --build-context build=dist --tag "$REF" --tag "$REPOSITORY:latest" --push .
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
 
       - name: Roll the service onto the new image
         env:
@@ -76,10 +108,12 @@ jobs:
 
   web:
     name: Frontend (${{ matrix.app }})
+    needs: changes
+    if: needs.changes.outputs.web != '[]'
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        app: [sso, tasks, www]
+        app: ${{ fromJSON(needs.changes.outputs.web) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -112,6 +146,8 @@ jobs:
 
   cdn:
     name: CDN
+    needs: changes
+    if: needs.changes.outputs.cdn == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -126,7 +162,11 @@ jobs:
 
   release:
     name: Release
-    needs: [api, web, cdn]
+    needs: [changes, api, web, cdn]
+    # Skipped parts are fine; failed ones aren't. Nothing shipped, no release.
+    if: >-
+      !cancelled() && !failure() &&
+      (needs.api.result == 'success' || needs.web.result == 'success' || needs.cdn.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write

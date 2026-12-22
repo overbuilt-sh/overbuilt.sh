@@ -43,8 +43,6 @@ uuid = { version = "1.29.3", features = ["v7", "serde"] }
 unsafe_code = "forbid"
 
 [profile.release]
-lto = "thin"
-codegen-units = 1
 strip = true
 
 # Password hashing is deliberately slow; unoptimized, it makes every test sign-up crawl.
