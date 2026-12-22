@@ -1,5 +1,5 @@
 import { Link, defineFeature, useUser } from "@overbuilt/runtime";
-import { ArrowUpRightIcon, CheckSquareIcon, ChevronRightIcon, HomeIcon, KeyIcon, MonitorIcon, SparklesIcon, UserIcon } from "@overbuilt/ui";
+import { ArrowUpRightIcon, CheckSquareIcon, ChevronRightIcon, HomeIcon, KeyIcon, MonitorIcon, UserIcon, WorkingMark } from "@overbuilt/ui";
 import type { ComponentType, ReactNode } from "react";
 import { TASKS_URL } from "../../env";
 import { PageBody, PageHeader } from "../../components/page";
@@ -65,7 +65,7 @@ function HomePage() {
           <li>
             <div className="home-app home-app-soon" aria-label="More apps coming soon">
               <span className="home-app-icon">
-                <SparklesIcon />
+                <WorkingMark />
               </span>
               <span className="home-app-body">
                 <span className="home-app-name">More on the way</span>

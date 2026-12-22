@@ -1,5 +1,5 @@
 import { Link, errorMessage } from "@overbuilt/runtime";
-import { Avatar, CheckIcon, FlagIcon, InboxIcon, SparklesIcon, cx } from "@overbuilt/ui";
+import { Avatar, CheckIcon, FlagIcon, InboxIcon, WorkingMark, cx } from "@overbuilt/ui";
 import type { CSSProperties, ReactNode } from "react";
 import { describeDue, dueState, formatDue } from "../lib/dates";
 import { PRIORITY_LABELS, STATUS_LABELS, formatMinutes, isCustomColor, type Person, type Priority, type Project, type ProjectColor, type Status, type Task } from "../lib/model";
@@ -108,7 +108,7 @@ export function WorkBadge({ task }: { task: Task }) {
   if (live) {
     return (
       <span className="tk-status tk-claim" title={`${live.claim.app} is working on this for ${live.claim.person.name}. ${formatMinutes(live.minutesLeft)} left unless it keeps going.`}>
-        <SparklesIcon />
+        <WorkingMark />
         {live.claim.app} is on it
       </span>
     );

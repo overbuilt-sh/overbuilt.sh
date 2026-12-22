@@ -328,13 +328,6 @@ export const DatabaseIcon = makeIcon(
     <path d="M4.5 5.5v13c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-13M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5" />
   </>,
 );
-export const SparklesIcon = makeIcon(
-  "Sparkles",
-  <>
-    <path d="M10 4l1.6 4.4L16 10l-4.4 1.6L10 16l-1.6-4.4L4 10l4.4-1.6L10 4z" />
-    <path d="M18 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z" />
-  </>,
-);
 export const LoaderIcon = makeIcon("Loader", <path d="M12 3a9 9 0 1 0 9 9" />);
 export const PencilIcon = makeIcon(
   "Pencil",

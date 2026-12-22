@@ -997,6 +997,45 @@ h1.ob-card-title {
   }
 }
 
+/* ---------- Working mark ---------- */
+
+.ob-working-mark {
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+}
+
+.ob-working-mark path {
+  animation: ob-working-mark 2.4s cubic-bezier(0.3, 0, 0.2, 1) infinite;
+}
+
+.ob-working-mark g:nth-of-type(2) path {
+  animation-delay: 0.6s;
+}
+
+.ob-working-mark g:nth-of-type(3) path {
+  animation-delay: 1.2s;
+}
+
+.ob-working-mark g:nth-of-type(4) path {
+  animation-delay: 1.8s;
+}
+
+/* Out along its corner, then home. In the svg's units: the mark is 304 wide. */
+@keyframes ob-working-mark {
+  0%,
+  36%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+
+  14% {
+    opacity: 0.3;
+    transform: translate(-20px, -20px);
+  }
+}
+
 /* ---------- Dropdown menu ---------- */
 
 .ob-menu-root {

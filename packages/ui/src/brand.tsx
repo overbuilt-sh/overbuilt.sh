@@ -37,6 +37,31 @@ export function OverbuiltMark({ title, className, ...props }: BrandProps) {
   );
 }
 
+/**
+ * The mark being put together: each bracket comes loose and locks back in, one
+ * after the other. For something at work, such as an AI app on a task. Holds
+ * still, as the plain mark, when motion is reduced.
+ */
+export function WorkingMark({ title, className, ...props }: BrandProps) {
+  return (
+    <svg
+      viewBox="84 84 344 344"
+      fill="currentColor"
+      role={title ? "img" : undefined}
+      aria-hidden={title ? undefined : true}
+      className={cx("ob-working-mark", className)}
+      {...props}
+    >
+      {title ? <title>{title}</title> : null}
+      {[0, 90, 180, 270].map((angle) => (
+        <g key={angle} transform={`rotate(${angle} 256 256)`}>
+          <path d={MARK} />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 /** The mark and "overbuilt". Reads as "Overbuilt" to screen readers. */
 export function OverbuiltWordmark({ title = "Overbuilt", className, ...props }: BrandProps) {
   return (
