@@ -567,7 +567,7 @@ function NotesSection({ task, onSave }: { task: Task; onSave: (notes: string) =>
   };
 
   return (
-    <section className="tk-detail-section" aria-labelledby={label}>
+    <section className="tk-detail-section" aria-labelledby={label} data-unsaved={editing && /\[Uploading .*…\]\(\)/.test(draft) ? "" : undefined}>
       <div className="tk-detail-section-head">
         <h3 id={label}>Notes</h3>
         {editing ? <span className="tk-quiet tk-notes-hint">{saving ? "Saving…" : "Saves when you click away · Esc to cancel"}</span> : null}
@@ -731,7 +731,7 @@ function LinksSection({ task }: { task: Task }) {
         <p className="tk-quiet">No links yet.</p>
       ) : null}
       {adding ? (
-        <form className="tk-link-form" onSubmit={add} noValidate>
+        <form className="tk-link-form" onSubmit={add} noValidate data-unsaved={url.trim() || title.trim() ? "" : undefined}>
           <Input value={url} onChange={(e) => setUrl(e.currentTarget.value)} placeholder="https://…" aria-label="Link URL" autoFocus type="url" inputMode="url" />
           <Input value={title} onChange={(e) => setTitle(e.currentTarget.value)} placeholder="Title (optional)" aria-label="Link title" maxLength={200} />
           <div className="tk-editor-actions">
@@ -876,7 +876,7 @@ function CommentItem({ taskId, comment }: { taskId: string; comment: { id: strin
           ) : null}
         </div>
         {editing ? (
-          <div className="tk-notes-editor">
+          <div className="tk-notes-editor" data-unsaved={draft !== comment.body ? "" : undefined}>
             <MarkdownInput
               onUpload={(file) => uploadFile(taskId, file)}
               className="tk-mdi-boxed"
@@ -926,7 +926,7 @@ function CommentComposer({ taskId }: { taskId: string }) {
     if (body.trim() && !add.isPending) add.mutate(body.trim());
   };
   return (
-    <div className="tk-composer">
+    <div className="tk-composer" data-unsaved={body.trim() ? "" : undefined}>
       <Avatar name={me.displayName || me.email || "You"} size="sm" />
       <MarkdownInput
         onUpload={(file) => uploadFile(taskId, file)}
