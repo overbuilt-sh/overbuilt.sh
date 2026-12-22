@@ -5,6 +5,7 @@ import { useState } from "react";
 import { oauth, tokens } from "../../api";
 import { PageBody, PageHeader } from "../../components/page";
 import { permissionLabels, resourceSummary } from "../api-tokens/policy";
+import { AppLogo } from "./AppLogo";
 import "./connected-apps.css";
 
 /* Apps the user let act for them through OAuth, such as MCP clients, and disconnecting them. */
@@ -79,9 +80,7 @@ function ConnectedAppsPage() {
               );
               return (
                 <li key={c.id} className="connections-item">
-                  <span className="connections-mark" aria-hidden="true">
-                    {name.trim().charAt(0).toUpperCase()}
-                  </span>
+                  <AppLogo name={name} />
                   <div className="connections-body">
                     <p className="connections-title">
                       {name}
