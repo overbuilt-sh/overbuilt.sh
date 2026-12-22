@@ -807,7 +807,7 @@ a.tk-tag:hover {
   display: flex;
 }
 
-/* On its own page the detail fills the panel, its content in a centred column. */
+/* On its own page the detail fills the panel, its content in a centred column. The bar spans the panel. */
 .tk-task-page {
   --tk-page-inset: max(var(--space-6), calc((100% - 52rem) / 2));
 }
@@ -815,10 +815,6 @@ a.tk-tag:hover {
 .tk-task-page .tk-detail-scroll,
 .tk-task-page .tk-composer {
   padding-inline: var(--tk-page-inset);
-}
-
-.tk-task-page .tk-detail-bar {
-  padding-left: var(--tk-page-inset);
 }
 
 /* The detail: a bar, a body that scrolls, then the comment box pinned below. */
@@ -1538,6 +1534,10 @@ a.tk-tag:hover {
 @media (max-width: 640px) {
   .tk-prop {
     grid-template-columns: 5.5rem minmax(0, 1fr);
+  }
+
+  .tk-task-page {
+    --tk-page-inset: var(--space-4);
   }
 
   .tk-detail-scroll {
