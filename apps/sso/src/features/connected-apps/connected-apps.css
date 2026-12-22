@@ -27,6 +27,17 @@
   font-weight: 600;
 }
 
+.connections-logo {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.connections-logo-mono {
+  background: currentColor;
+  mask: var(--logo) center / contain no-repeat;
+}
+
 .connections-body {
   flex: 1;
   min-width: 0;
