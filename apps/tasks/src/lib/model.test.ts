@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claimMinutesLeft, formatMinutes, nextColor, project } from "./model";
+import { claimHolder, claimMinutesLeft, formatMinutes, nextColor, project } from "./model";
 
 describe("nextColor", () => {
   it("picks a color nobody uses yet", () => {
@@ -27,6 +27,13 @@ describe("project colors", () => {
 });
 
 describe("claims", () => {
+  it("say whose app it is", () => {
+    const claim = (name: string) => ({ app: "opencode", person: { id: "sam", name, email: "" } });
+    expect(claimHolder(claim("Sam Rivera"), "sam")).toBe("Your opencode");
+    expect(claimHolder(claim("Sam Rivera"), "maya")).toBe("Sam's opencode");
+    expect(claimHolder(claim("sam@example.com"), "maya")).toBe("sam's opencode");
+  });
+
   it("count down to nothing, in minutes and hours", () => {
     const now = Date.parse("2026-12-22T12:00:00Z");
     expect(claimMinutesLeft({ expiresAt: "2026-12-22T12:14:01Z" }, now)).toBe(15);

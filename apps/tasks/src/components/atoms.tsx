@@ -1,8 +1,8 @@
-import { Link, errorMessage } from "@overbuilt/runtime";
+import { Link, errorMessage, useUser } from "@overbuilt/runtime";
 import { Avatar, CheckIcon, FlagIcon, InboxIcon, WorkingMark, cx } from "@overbuilt/ui";
 import type { CSSProperties, ReactNode } from "react";
 import { describeDue, dueState, formatDue } from "../lib/dates";
-import { PRIORITY_LABELS, STATUS_LABELS, formatMinutes, isCustomColor, type Person, type Priority, type Project, type ProjectColor, type Status, type Task } from "../lib/model";
+import { PRIORITY_LABELS, STATUS_LABELS, claimHolder, formatMinutes, isCustomColor, type Person, type Priority, type Project, type ProjectColor, type Status, type Task } from "../lib/model";
 import { useLiveClaim } from "../lib/queries";
 
 /* The small pieces every task screen shares. Styled by tasks.css. */
@@ -104,12 +104,13 @@ export function StatusBadge({ status }: { status: Status }) {
 
 /** The status when it's worth saying, or the app working on the task while one is. */
 export function WorkBadge({ task }: { task: Task }) {
+  const me = useUser();
   const live = useLiveClaim(task);
   if (live) {
     return (
       <span className="tk-status tk-claim" title={`${live.claim.app} is working on this for ${live.claim.person.name}. ${live.minutesLeft === null ? "No time limit." : `${formatMinutes(live.minutesLeft)} left unless it keeps going.`}`}>
         <WorkingMark />
-        {live.claim.app} is on it
+        {claimHolder(live.claim, me.id)} is on it
       </span>
     );
   }
