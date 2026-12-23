@@ -1,11 +1,14 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cx } from "../cx";
 import { XIcon } from "../icons";
 import { Button, type ButtonVariant } from "./button";
 
 /*
  * A modal on the native <dialog> element: the browser gives us the focus trap,
- * Escape to close, the top layer and an inert background for free.
+ * Escape to close, the top layer and an inert background for free. It renders at
+ * the end of the body, so styles meant for whatever opened it don't reach it.
+ * React bubbles cancel and close, so each ignores those of dialogs opened from it.
  */
 
 export interface DialogProps {
@@ -33,7 +36,8 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  return (
+  if (typeof document === "undefined") return null;
+  return createPortal(
     <dialog
       ref={ref}
       className={cx("ob-dialog", className)}
@@ -41,11 +45,12 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         if (dismissible) onOpenChange(false);
       }}
-      onClose={() => {
-        if (open) onOpenChange(false);
+      onClose={(e) => {
+        if (open && e.target === e.currentTarget) onOpenChange(false);
       }}
       onMouseDown={(e) => {
         // A press that starts on the backdrop (the dialog element itself, outside its box) closes it.
@@ -76,7 +81,8 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
           ) : null}
         </>
       ) : null}
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }
 
@@ -168,23 +174,26 @@ export function Sheet({ open, onOpenChange, label, children, className }: SheetP
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  return (
+  if (typeof document === "undefined") return null;
+  return createPortal(
     <dialog
       ref={ref}
       className={cx("ob-sheet", className)}
       aria-label={label}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onOpenChange(false);
       }}
-      onClose={() => {
-        if (open) onOpenChange(false);
+      onClose={(e) => {
+        if (open && e.target === e.currentTarget) onOpenChange(false);
       }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onOpenChange(false);
       }}
     >
       {open ? <div className="ob-sheet-panel">{children}</div> : null}
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }
