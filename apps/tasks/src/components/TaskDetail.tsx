@@ -36,7 +36,7 @@ import {
 import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { commentsApi, tasksApi } from "../api";
 import { dueState, formatDueDetail, formatMoment, fromDateTimeLocal, isISODate, localToday, snoozePresets, toDateTimeLocal } from "../lib/dates";
-import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, formatMinutes, isOpen, normalizeTag, type Link as TaskLink, type Priority, type Status, type Task, type TaskDetail as Detail } from "../lib/model";
+import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, claimHolder, formatMinutes, isOpen, normalizeTag, type Link as TaskLink, type Priority, type Status, type Task, type TaskDetail as Detail } from "../lib/model";
 import { TASKS_KEY, updateTask, uploadFile, useComments, useLiveClaim, useProject, useProjects, useTask, useTaskActivity, useTasksMutation, type TaskPatch } from "../lib/queries";
 import { Favicon } from "./Favicon";
 import { LoadError, ProjectLabel, TaskCheck, WorkBadge } from "./atoms";
@@ -289,7 +289,7 @@ function ClaimBanner({ task }: { task: Task }) {
   const me = useUser();
   const live = useLiveClaim(task);
   const release = useTasksMutation(() => tasksApi.releaseTask({ id: task.id }), {
-    errorTitle: "Couldn't take the task back",
+    errorTitle: "Couldn't release the task",
     onSuccess: () => toast.success("The task is free again"),
   });
   if (!live) return null;
@@ -298,10 +298,10 @@ function ClaimBanner({ task }: { task: Task }) {
     <div className="tk-claimed" role="status">
       <WorkingMark />
       <span>
-        <strong>{claim.app}</strong> is working on this{claim.person.id === me.id ? "" : ` for ${claim.person.name}`}. Other AI apps can't change it {minutesLeft === null ? "until it's done" : `for ${formatMinutes(minutesLeft)}, or longer if it keeps going`}.
+        <strong title={claim.person.name}>{claimHolder(claim, me.id)}</strong> is working on this. Other AI apps can't change it {minutesLeft === null ? "until it's done" : `for ${formatMinutes(minutesLeft)}, or longer if it keeps going`}.
       </span>
       <Button variant="outline" size="sm" loading={release.isPending} onClick={() => release.mutate()}>
-        Take it back
+        {claim.person.id === me.id ? "Take it back" : "Release it"}
       </Button>
     </div>
   );

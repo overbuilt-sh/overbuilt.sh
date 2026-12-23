@@ -371,6 +371,13 @@ export function isOpen(t: Pick<Task, "status">): boolean {
   return (OPEN_STATUSES as readonly string[]).includes(t.status);
 }
 
+/** Whose app has the task: "Your opencode", or "Sam's opencode" for someone else's. */
+export function claimHolder(claim: Pick<Claim, "app" | "person">, viewerId: string | undefined): string {
+  if (claim.person.id === viewerId) return `Your ${claim.app}`;
+  const first = claim.person.name.trim().split(/[\s@]/)[0] || "Someone";
+  return `${first}'s ${claim.app}`;
+}
+
 /** Whole minutes until a claim runs out, rounded up; 0 once it has, null if it has no time limit. */
 export function claimMinutesLeft(claim: Pick<Claim, "expiresAt">, now: number): number | null {
   if (!claim.expiresAt) return null;
