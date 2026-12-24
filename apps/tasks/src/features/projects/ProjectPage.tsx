@@ -122,7 +122,7 @@ function ProjectView({ detail }: { detail: ProjectDetail }) {
         title={
           <>
             <ProjectDot color={project.color} className="proj-title-dot" />
-            <span className="proj-title-name">{project.name}</span>
+            <span className="proj-title-name" title={project.name}>{project.name}</span>
             {project.archived ? <span className="proj-archived">Archived</span> : null}
           </>
         }
