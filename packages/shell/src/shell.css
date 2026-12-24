@@ -442,7 +442,9 @@ main:focus {
   white-space: nowrap;
 }
 
+/* Takes only the room the title leaves, so a long description never cuts the title short. */
 .page-header-description {
+  flex: 1 1 0;
   min-width: 0;
   color: var(--muted-foreground);
   font-size: var(--text-sm);
