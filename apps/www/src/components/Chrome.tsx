@@ -68,7 +68,7 @@ export function Footer({ page }: { page: Page }) {
         ))}
       </div>
       <div className="www-footer-bottom">
-        <span>Overbuilt © {new Date().getFullYear()} · No trackers, no cookies.</span>
+        <span>Overbuilt © {new Date().getFullYear()} · No ads, no cookies. We just count visits.</span>
         <ThemeSwitch />
       </div>
     </footer>
