@@ -291,10 +291,13 @@ a.tk-tag:hover {
 .tk-list {
   --tk-gutter: var(--space-6);
   display: grid;
+  /* Never wider than the list: long titles are cut short instead. */
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .tk-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 
@@ -366,6 +369,7 @@ a.tk-tag:hover {
   list-style: none;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .tk-row {
@@ -424,9 +428,10 @@ a.tk-tag:hover {
   outline-offset: -2px;
 }
 
+/* Gives way before the details do, down to 40% of the row. */
 .tk-row-title {
-  flex: 1 1 auto;
-  min-width: 6rem;
+  flex: 1 1 0;
+  min-width: 40%;
   line-height: 1.4;
   font-size: var(--text-sm);
   overflow: hidden;
@@ -443,7 +448,7 @@ a.tk-tag:hover {
 .tk-row-meta {
   flex: 0 1 auto;
   display: flex;
-  justify-content: flex-end;
+  justify-content: safe flex-end;
   align-items: center;
   gap: 0.125rem 0.75rem;
   font-size: var(--text-xs);

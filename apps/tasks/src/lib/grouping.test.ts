@@ -69,6 +69,24 @@ describe("groupTasks by other fields", () => {
     expect(sections.map((s) => s.label)).toEqual(["Assigned to you", "Sam", "Unassigned"]);
   });
 
+  it("groups by the app that has each task, yours first, and drops claims that ran out", () => {
+    const now = Date.parse("2026-12-20T12:00:00Z");
+    const claim = (app: string, person: typeof me, expiresAt: string | null) => ({ app, person, expiresAt });
+    const claimed = [
+      t({ title: "free" }),
+      t({ title: "sam's", claim: claim("Codex", sam, "2026-12-20T12:10:00Z") }),
+      t({ title: "mine, no limit", claim: claim("opencode", me, null) }),
+      t({ title: "mine, urgent", priority: "urgent", claim: claim("opencode", me, "2026-12-20T12:01:00Z") }),
+      t({ title: "ran out", claim: claim("Codex", sam, "2026-12-20T11:59:00Z") }),
+    ];
+    const sections = groupTasks(claimed, "claimed", today, "me", now);
+    expect(sections.map((s) => [s.label, titles(s.tasks)])).toEqual([
+      ["Your opencode", ["mine, urgent", "mine, no limit"]],
+      ["Sam's Codex", ["sam's"]],
+      ["Not claimed", ["free", "ran out"]],
+    ]);
+  });
+
   it("keeps the project's order without grouping", () => {
     const sections = groupTasks([...tasks].reverse(), "none", today);
     expect(sections).toHaveLength(1);

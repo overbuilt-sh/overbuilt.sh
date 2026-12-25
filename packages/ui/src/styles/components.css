@@ -1635,6 +1635,7 @@ h1.ob-card-title {
 /* A wide control, such as a segmented choice, goes under its label. */
 .ob-popover-row[data-stacked] {
   display: grid;
+  justify-content: stretch;
   gap: var(--space-2);
   padding-block: var(--space-1) var(--space-2);
 }
@@ -1653,6 +1654,12 @@ h1.ob-card-title {
   padding: 2px;
   border-radius: var(--radius);
   background: var(--muted);
+}
+
+/* Six or more choices go on two rows. */
+.ob-segmented:has(> :nth-child(6)) {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .ob-segmented-option {

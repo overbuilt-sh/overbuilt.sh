@@ -1,4 +1,4 @@
-import { Link, defineFeature, useUser, type RouteProps } from "@overbuilt/runtime";
+import { Link, defineFeature, type RouteProps } from "@overbuilt/runtime";
 import { PageBody, PageHeader } from "@overbuilt/shell";
 import { ChevronRightIcon, EmptyState, HashIcon, Skeleton, TagIcon } from "@overbuilt/ui";
 import { useMemo } from "react";
@@ -6,9 +6,9 @@ import { LoadError } from "../../components/atoms";
 import { QuickAdd } from "../../components/QuickAdd";
 import { CompletedSection, TaskList, TaskListSkeleton } from "../../components/TaskList";
 import { TaskListBody } from "../../components/TaskSheet";
-import { ListToolbar, useListOptions, useProjectLookup } from "../../components/views";
-import { groupTasks, sortCompleted } from "../../lib/grouping";
-import { useTags, useTaskList, useToday } from "../../lib/queries";
+import { ListToolbar, useListOptions, useProjectLookup, useSections } from "../../components/views";
+import { sortCompleted } from "../../lib/grouping";
+import { useTags, useTaskList } from "../../lib/queries";
 import "./tags.css";
 
 /* Tags cut across projects: a list of them with open counts, and each tag's tasks. */
@@ -50,13 +50,11 @@ function TagsPage() {
 
 function TagPage({ params }: RouteProps) {
   const tag = params.tag!;
-  const me = useUser();
-  const today = useToday();
   const options = useListOptions("due");
   const open = useTaskList({ tag, limit: 500 });
   const done = useTaskList({ tag, status: "done,cancelled", limit: 100 }, { enabled: options.showDone });
   const projectOf = useProjectLookup();
-  const sections = useMemo(() => groupTasks(open.data ?? [], options.groupBy, today, me.id), [open.data, options.groupBy, today, me.id]);
+  const sections = useSections(open.data, options.groupBy);
   return (
     <>
       <PageHeader
