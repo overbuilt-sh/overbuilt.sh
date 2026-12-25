@@ -1,8 +1,8 @@
 import { setSearchParams, useSearchParams, useUser } from "@overbuilt/runtime";
 import { PageToolbar, PageToolbarSpacer } from "@overbuilt/shell";
 import { Button, CheckCircleIcon, EmptyState, Popover, PopoverRow, Segmented, SlidersIcon, Switch } from "@overbuilt/ui";
-import { useCallback, useMemo, type ReactNode } from "react";
-import { groupTasks, isGroupBy, sortCompleted, type GroupBy } from "../lib/grouping";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { groupTasks, isGroupBy, sortCompleted, type GroupBy, type Section } from "../lib/grouping";
 import type { Project, Task } from "../lib/model";
 import { useProjects, useTaskList, useToday } from "../lib/queries";
 import { LoadError } from "./atoms";
@@ -30,8 +30,22 @@ export function useListOptions(defaultGroup: GroupBy = "due") {
   };
 }
 
+/** Open tasks in sections. By claim, also kept current as claims run out. */
+export function useSections(tasks: Task[] | undefined, groupBy: GroupBy): Section[] {
+  const me = useUser();
+  const today = useToday();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (groupBy !== "claimed") return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [groupBy, tasks]);
+  return useMemo(() => groupTasks(tasks ?? [], groupBy, today, me.id, now), [tasks, groupBy, today, me.id, now]);
+}
+
 /** Short labels for the View popover's segmented control. */
-const GROUP_SHORT: Record<GroupBy, string> = { due: "Due", priority: "Priority", status: "Status", assignee: "Assignee", none: "None" };
+const GROUP_SHORT: Record<GroupBy, string> = { due: "Due", priority: "Priority", status: "Status", claimed: "Claimed", assignee: "Assignee", none: "None" };
 
 /**
  * The view bar under a list page's header: views (tabs) on the left, then the
@@ -40,7 +54,7 @@ const GROUP_SHORT: Record<GroupBy, string> = { due: "Due", priority: "Priority",
 export function ListToolbar({
   options,
   count,
-  groups = ["due", "priority", "status", "assignee", "none"],
+  groups = ["due", "priority", "status", "claimed", "assignee", "none"],
   tabs,
   noun = "open",
 }: {
@@ -99,13 +113,11 @@ export function ViewTabs<T extends string>({ value, onChange, tabs, label }: { v
 
 /** A project's (or the inbox's) tasks: the view bar, quick add, grouped open tasks, completed on request, and the task panel. */
 export function ProjectTaskView({ project, emptyHint, tabs }: { project: Project; emptyHint?: ReactNode; tabs?: ReactNode }) {
-  const me = useUser();
-  const today = useToday();
   const options = useListOptions("due");
   const open = useTaskList({ projectId: project.id, limit: 500 });
   const done = useTaskList({ projectId: project.id, status: "done,cancelled", limit: 100 }, { enabled: options.showDone });
-  const sections = useMemo(() => groupTasks(open.data ?? [], options.groupBy, today, me.id), [open.data, options.groupBy, today, me.id]);
-  const groups: GroupBy[] = project.memberCount > 1 ? ["due", "priority", "status", "assignee", "none"] : ["due", "priority", "status", "none"];
+  const sections = useSections(open.data, options.groupBy);
+  const groups: GroupBy[] = project.memberCount > 1 ? ["due", "priority", "status", "claimed", "assignee", "none"] : ["due", "priority", "status", "claimed", "none"];
 
   return (
     <>

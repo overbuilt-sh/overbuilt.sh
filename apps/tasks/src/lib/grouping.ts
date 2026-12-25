@@ -1,23 +1,24 @@
 import { daysBetween, dueState, formatDateLong, formatDue } from "./dates";
-import { PRIORITIES, PRIORITY_LABELS, PRIORITY_RANK, STATUS_LABELS, type AttentionItem, type Reason, type Task } from "./model";
+import { PRIORITIES, PRIORITY_LABELS, PRIORITY_RANK, STATUS_LABELS, claimHolder, claimMinutesLeft, type AttentionItem, type Reason, type Task } from "./model";
 
 /*
  * How task lists are arranged. Every function is pure: tasks and today's date
  * in, sections out, so the rules are unit-tested rather than eyeballed.
  */
 
-export type GroupBy = "due" | "priority" | "status" | "assignee" | "none";
+export type GroupBy = "due" | "priority" | "status" | "claimed" | "assignee" | "none";
 
 export const GROUP_BY_LABELS: Record<GroupBy, string> = {
   due: "Due date",
   priority: "Priority",
   status: "Status",
+  claimed: "Claimed by",
   assignee: "Assignee",
   none: "No grouping",
 };
 
 export function isGroupBy(value: string | null | undefined): value is GroupBy {
-  return value === "due" || value === "priority" || value === "status" || value === "assignee" || value === "none";
+  return value === "due" || value === "priority" || value === "status" || value === "claimed" || value === "assignee" || value === "none";
 }
 
 export type SectionTone = "danger" | "accent" | undefined;
@@ -60,7 +61,7 @@ function sections(entries: Array<[string, string, Task[], SectionTone?, boolean?
     .map(([id, label, tasks, tone, hideDue]) => ({ id, label, tasks, ...(tone ? { tone } : {}), ...(hideDue ? { hideDue } : {}) }));
 }
 
-export function groupTasks(tasks: Task[], by: GroupBy, today: string, meId?: string): Section[] {
+export function groupTasks(tasks: Task[], by: GroupBy, today: string, meId?: string, now = Date.now()): Section[] {
   switch (by) {
     case "due": {
       const buckets: Record<string, Task[]> = { overdue: [], today: [], tomorrow: [], soon: [], later: [], none: [] };
@@ -84,6 +85,26 @@ export function groupTasks(tasks: Task[], by: GroupBy, today: string, meId?: str
     case "status": {
       const order = ["in_progress", "todo", "waiting", "done", "cancelled"] as const;
       return sections(order.map((s) => [s, STATUS_LABELS[s], tasks.filter((t) => t.status === s).sort(sortPressing)]));
+    }
+    case "claimed": {
+      // One section per app and the person it's acting for; a claim that has run out no longer counts.
+      const free: Task[] = [];
+      const holders = new Map<string, { label: string; mine: boolean; tasks: Task[] }>();
+      for (const t of tasks) {
+        if (!t.claim || claimMinutesLeft(t.claim, now) === 0) {
+          free.push(t);
+          continue;
+        }
+        const key = `claim:${t.claim.person.id}:${t.claim.app}`;
+        const entry = holders.get(key) ?? { label: claimHolder(t.claim, meId), mine: t.claim.person.id === meId, tasks: [] };
+        entry.tasks.push(t);
+        holders.set(key, entry);
+      }
+      const held = [...holders.entries()].sort(([, a], [, b]) => Number(b.mine) - Number(a.mine) || a.label.localeCompare(b.label));
+      return sections([
+        ...held.map(([id, { label, tasks: list }]): [string, string, Task[]] => [id, label, list.sort(sortPressing)]),
+        ["unclaimed", "Not claimed", free.sort(sortPressing)],
+      ]);
     }
     case "assignee": {
       const mine: Task[] = [];
