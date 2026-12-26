@@ -1,0 +1,31 @@
+.plan-highlights {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.plan-highlights li {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.plan-highlights svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.125rem;
+  color: var(--success);
+}
+
+.plan-small {
+  font-size: var(--text-xs);
+}
+
+.plan-prices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

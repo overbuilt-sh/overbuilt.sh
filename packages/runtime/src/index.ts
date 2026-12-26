@@ -20,5 +20,5 @@ export type { ApiClientConstructor, ApiClientOptions, ApiRequest } from "./api";
 export { SESSION_KEY, SessionProvider, useSession, useUser } from "./session";
 export type { Session, SessionStatus, SessionUser } from "./session";
 export { isAllowedReturnTo, safeReturnTo, signInUrl } from "./return-to";
-export { formatDate, formatDateTime, formatRelative } from "./format";
+export { formatDate, formatDateTime, formatRelative, formatUsd } from "./format";
 

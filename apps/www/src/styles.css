@@ -778,3 +778,169 @@ a {
     transition: none !important;
   }
 }
+
+/* ------------------------------------------------------------ pricing */
+
+.www-pricing {
+  max-width: 1120px;
+  margin: clamp(88px, 14vh, 160px) auto 0;
+  padding: 0 var(--gutter);
+  scroll-margin-top: 32px;
+}
+
+.www-pricing-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(38px, 6.6vw, 84px);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.www-pricing-head p {
+  margin: 18px 0 0;
+  color: var(--soft);
+}
+
+.www-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  margin: clamp(28px, 5vh, 48px) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.www-plan {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: clamp(22px, 3vw, 36px);
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+}
+
+.www-plan[data-paid] {
+  border: 2px solid var(--ink);
+}
+
+.www-plan h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.www-plan p {
+  margin: 0;
+}
+
+.www-plan .www-plan-price {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin-top: 10px;
+  color: var(--soft);
+}
+
+.www-plan-price strong,
+.www-plan-price s {
+  font-family: var(--font-display);
+  font-size: clamp(56px, 7vw, 84px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.www-plan-price s {
+  color: var(--muted);
+  text-decoration-thickness: 3px;
+  text-decoration-color: var(--accent);
+}
+
+.www-plan .www-plan-sale {
+  margin-top: 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.www-plan-choice {
+  display: inline-flex;
+  margin-top: 14px;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+}
+
+.www-plan-choice button {
+  font: inherit;
+  font-size: 14px;
+  color: var(--soft);
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+}
+
+.www-plan-choice button[aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.www-plan .www-plan-tagline {
+  margin-top: 12px;
+  color: var(--soft);
+}
+
+.www-plan-highlights {
+  flex: 1;
+  width: 100%;
+  margin: 22px 0 28px;
+  padding: 22px 0 0;
+  border-top: 1px solid var(--rule);
+  list-style: none;
+}
+
+.www-plan-highlights li {
+  position: relative;
+  padding-left: 28px;
+}
+
+.www-plan-highlights li + li {
+  margin-top: 10px;
+}
+
+/* A ticked box, like the one the machine ticks. */
+.www-plan-highlights li::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.www-button-quiet {
+  color: var(--ink);
+  background: var(--faint);
+}
+
+.www-button-quiet:hover {
+  color: var(--paper);
+}
+
+.www-plan .www-plan-small {
+  margin-top: 10px;
+}
+
+.www-plan-small,
+.www-pricing-note {
+  font-size: 15px;
+  color: var(--soft);
+}
+
+.www-pricing-note {
+  margin: 24px 0 0;
+}

@@ -39,3 +39,8 @@ export function formatDate(value: string | number | Date): string {
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleDateString(undefined, { dateStyle: "medium" });
 }
+
+/** "$5", or "$4.50" when there are cents to show. */
+export function formatUsd(cents: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: cents % 100 === 0 ? 0 : 2 }).format(cents / 100);
+}
