@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use contracts::tasks::v1::server::{
-    Home as HomeApi, HomeAttentionServerError, HomeListNotificationsServerError, HomeMarkReadServerError, RequestContext, home_router,
+    Home as HomeApi, HomeAttentionServerError, HomeCloseFirstStepsServerError, HomeFirstStepsServerError, HomeListNotificationsServerError,
+    HomeMarkReadServerError, RequestContext, home_router,
 };
 use contracts::tasks::v1::types::{
-    Accepted, Attention, AttentionItem, AttentionRequest, ListNotificationsRequest, MarkRead, Notification as NotificationDto,
-    NotificationList,
+    Accepted, Attention, AttentionItem, AttentionRequest, CloseFirstStepsRequest, FirstSteps as FirstStepsDto, FirstStepsRequest,
+    ListNotificationsRequest, MarkRead, Notification as NotificationDto, NotificationList,
 };
 
 use crate::App;
@@ -15,7 +16,13 @@ use crate::contexts::tasks::task_dtos;
 use crate::http::{failures, id, parse_date, person, timestamp};
 use crate::kernel::{Actor, NotificationId, Result};
 
-failures!(HomeAttentionServerError, HomeListNotificationsServerError, HomeMarkReadServerError);
+failures!(
+    HomeCloseFirstStepsServerError,
+    HomeFirstStepsServerError,
+    HomeAttentionServerError,
+    HomeListNotificationsServerError,
+    HomeMarkReadServerError
+);
 
 pub fn router(app: Arc<App>) -> axum::Router {
     home_router(Arc::new(Http { app }))
@@ -98,6 +105,30 @@ impl HomeApi for Http {
             .map(|raw| id(raw, NotificationId::parse, "notification"))
             .collect::<Result<_>>()?;
         self.app.home.mark_read(&actor, &ids).await?;
+        Ok(Accepted { accepted: true })
+    }
+
+    async fn first_steps(&self, context: RequestContext, _request: FirstStepsRequest) -> Result<FirstStepsDto, HomeFirstStepsServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let steps = self.app.people.first_steps(&actor).await?;
+        Ok(FirstStepsDto {
+            app: Some(steps.app),
+            connected_at: Some(steps.connected_at.map(timestamp)),
+            added_at: Some(steps.added_at.map(timestamp)),
+            claimed_at: Some(steps.claimed_at.map(timestamp)),
+            claimed_task_id: Some(steps.claimed_task.map(|task| task.to_string())),
+            joined: steps.joined,
+            closed: steps.closed_at.is_some(),
+        })
+    }
+
+    async fn close_first_steps(
+        &self,
+        context: RequestContext,
+        _request: CloseFirstStepsRequest,
+    ) -> Result<Accepted, HomeCloseFirstStepsServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        self.app.people.close_first_steps(&actor).await?;
         Ok(Accepted { accepted: true })
     }
 }

@@ -10,7 +10,7 @@ use futures_util::future::BoxFuture;
 pub use super::domain::{Claim, Length, Link, Priority, Status, Task};
 use super::domain::{notes, tags, title};
 use crate::contexts::feed::application::{Activity, Feed, Notification, NotificationKind};
-use crate::contexts::people::application::People;
+use crate::contexts::people::application::{People, Step};
 use crate::contexts::projects::application::{ProjectView, Projects};
 use crate::kernel::{Actor, ClaimId, Error, Permission, ProjectId, Result, TaskId, UserId, invalid};
 
@@ -236,6 +236,7 @@ impl Tasks {
             task.assign(Some(assignee), actor.user, now);
         }
         self.store.insert(&task).await?;
+        self.people.reached(actor, Step::Added).await?;
         let what = if parent.is_some() { "added the subtask" } else { "created" };
         self.feed
             .record(Activity::new(
@@ -456,6 +457,7 @@ impl Tasks {
         if !self.store.claim(id, &claim).await? {
             return Err(self.refused(actor, id).await);
         }
+        self.people.reached(actor, Step::Claimed(id)).await?;
         self.feed
             .record(Activity::new(
                 task.project,

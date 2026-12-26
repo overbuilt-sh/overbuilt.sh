@@ -88,6 +88,10 @@ export function useAttention() {
   return useQuery(["tasks", "attention", today], async () => m.attention(await homeApi.attention({ today })));
 }
 
+export function useFirstSteps() {
+  return useQuery(["tasks", "first-steps"], async () => m.firstSteps(await homeApi.firstSteps({})));
+}
+
 export function useNotifications() {
   return useQuery(["tasks", "notifications"], async () => {
     const res = await homeApi.listNotifications({});

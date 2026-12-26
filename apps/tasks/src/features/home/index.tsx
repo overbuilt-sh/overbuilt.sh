@@ -1,4 +1,4 @@
-import { Link, defineFeature, errorMessage, formatRelative, useUser } from "@overbuilt/runtime";
+import { Link, defineFeature, errorMessage, formatRelative, navigate, useUser } from "@overbuilt/runtime";
 import { BellIcon, Button, CheckCircleIcon, HomeIcon, Skeleton, UserPlusIcon, toast } from "@overbuilt/ui";
 import { PageHeader } from "@overbuilt/shell";
 import { useMemo } from "react";
@@ -11,7 +11,8 @@ import { useProjectLookup } from "../../components/views";
 import { parseISODate } from "../../lib/dates";
 import { REASON_LABELS, extraReasons, groupAttention } from "../../lib/grouping";
 import type { AttentionItem, Invitation } from "../../lib/model";
-import { useAttention, useTasksMutation, useToday, useWorkspaceInvitations } from "../../lib/queries";
+import { useAttention, useFirstSteps, useTasksMutation, useToday, useWorkspaceInvitations } from "../../lib/queries";
+import { FirstSteps } from "../first-steps/FirstSteps";
 import "./home.css";
 
 /*
@@ -33,6 +34,11 @@ function HomePage() {
   const user = useUser();
   const today = useToday();
   const attention = useAttention();
+  const steps = useFirstSteps();
+  const workspaceInvitations = useWorkspaceInvitations();
+  // An invitation comes first: joining a project changes which steps are left.
+  const invited = (attention.data?.invitations.length ?? 0) + (workspaceInvitations.data?.length ?? 0) > 0;
+  const starting = !invited && steps.data?.closed === false;
   const projectOf = useProjectLookup();
   const firstName = (user.displayName || "").split(/\s+/)[0];
   const sections = useMemo(() => groupAttention(attention.data?.items ?? []), [attention.data]);
@@ -61,15 +67,16 @@ function HomePage() {
 
       <TaskListBody top={<QuickAdd placeholder="Add a task to your inbox" variant="row" />}>
       <Invitations projectInvitations={attention.data?.invitations ?? []} />
+      {starting && attention.data ? <FirstSteps /> : null}
 
-      {attention.isLoading ? (
+      {attention.isLoading || steps.isLoading ? (
         <div className="home-loading">
           <Skeleton width="8rem" height="0.875rem" />
           <TaskListSkeleton rows={4} />
         </div>
       ) : attention.isError ? (
         <LoadError error={attention.error} retry={() => void attention.refetch()} what="what needs your attention" />
-      ) : sections.length === 0 ? (
+      ) : sections.length === 0 ? starting || invited ? null : (
         <div className="home-clear">
           <CheckCircleIcon />
           <h2>You're all caught up</h2>
@@ -148,15 +155,24 @@ function Invitations({ projectInvitations }: { projectInvitations: Invitation[] 
   );
 }
 
+/** Accepts an invitation. Returns the project to open: a workspace's first, if it has any. */
+async function join({ id, kind }: Invitation): Promise<string | undefined> {
+  if (kind !== "workspace") return (await projectsApi.acceptInvitation({ id })).id;
+  const workspace = await workspacesApi.acceptWorkspaceInvitation({ id });
+  // They're in either way, so not finding a project isn't a failure to join.
+  const list = await projectsApi.listProjects({}).catch(() => null);
+  return list?.projects?.find((project) => project.workspaceId === workspace.id)?.id;
+}
+
 function InvitationCard({ invitation }: { invitation: Invitation }) {
   const workspace = invitation.kind === "workspace";
-  const accept = useTasksMutation(
-    () => (workspace ? workspacesApi.acceptWorkspaceInvitation({ id: invitation.id }) : projectsApi.acceptInvitation({ id: invitation.id })),
-    {
-    onSuccess: () => toast.success(`You joined ${invitation.projectName}`),
-      onError: (e) => toast.error("Couldn't accept the invitation", errorMessage(e)),
+  const accept = useTasksMutation(() => join(invitation), {
+    onSuccess: (projectId) => {
+      toast.success(`You joined ${invitation.projectName}`);
+      if (projectId) navigate(`/projects/${projectId}`);
     },
-  );
+    onError: (e) => toast.error("Couldn't accept the invitation", errorMessage(e)),
+  });
   const decline = useTasksMutation(() => (workspace ? workspacesApi.declineWorkspaceInvitation({ id: invitation.id }) : projectsApi.declineInvitation({ id: invitation.id })), {
     onSuccess: () => toast("Invitation declined"),
     onError: (e) => toast.error("Couldn't decline the invitation", errorMessage(e)),

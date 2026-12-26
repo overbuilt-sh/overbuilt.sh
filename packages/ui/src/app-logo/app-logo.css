@@ -1,0 +1,22 @@
+.ob-app-logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius);
+  background: var(--muted);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.ob-app-logo-image {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.ob-app-logo-mono {
+  background: currentColor;
+  mask: var(--logo) center / contain no-repeat;
+}

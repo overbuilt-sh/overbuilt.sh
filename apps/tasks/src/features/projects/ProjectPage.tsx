@@ -26,7 +26,8 @@ import { ActivityList } from "../../components/TaskDetail";
 import { TaskListSkeleton } from "../../components/TaskList";
 import { ListToolbar, ProjectTaskView, ViewTabs } from "../../components/views";
 import type { ProjectDetail } from "../../lib/model";
-import { TASKS_KEY, useProject, useProjectActivity, useTasksMutation } from "../../lib/queries";
+import { TASKS_KEY, useFirstSteps, useProject, useProjectActivity, useTasksMutation } from "../../lib/queries";
+import { FirstSteps } from "../first-steps/FirstSteps";
 import { ProjectDialog } from "./ProjectDialog";
 import { ShareDialog } from "./ShareDialog";
 
@@ -77,6 +78,7 @@ function ProjectView({ detail }: { detail: ProjectDetail }) {
   const [sharing, setSharing] = useState(false);
   const [confirm, setConfirm] = useState<"delete" | "leave" | null>(null);
   const owner = project.role === "owner";
+  const steps = useFirstSteps();
   const me = useUser();
   const queryClient = useQueryClient();
   const archive = useTasksMutation((archived: boolean) => projectsApi.updateProject({ id: project.id, archived }), {
@@ -185,7 +187,7 @@ function ProjectView({ detail }: { detail: ProjectDetail }) {
       ) : null}
 
       {tab === "tasks" ? (
-        <ProjectTaskView project={project} tabs={tabs} />
+        <ProjectTaskView project={project} tabs={tabs} intro={steps.data?.joined && !owner ? <FirstSteps /> : null} />
       ) : (
         <>
           <ListToolbar tabs={tabs} />

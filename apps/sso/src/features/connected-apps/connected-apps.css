@@ -15,29 +15,6 @@
   border-top: 1px solid var(--border);
 }
 
-.connections-mark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: var(--radius);
-  background: var(--muted);
-  color: var(--foreground);
-  font-weight: 600;
-}
-
-.connections-logo {
-  display: block;
-  width: 1.5rem;
-  height: 1.5rem;
-}
-
-.connections-logo-mono {
-  background: currentColor;
-  mask: var(--logo) center / contain no-repeat;
-}
-
 .connections-body {
   flex: 1;
   min-width: 0;

@@ -134,6 +134,20 @@ export interface WorkspaceDetail {
   invitations: Invitation[];
 }
 
+/** How far someone is in getting an AI app to work on their tasks. */
+export interface FirstSteps {
+  /** The first app they connected. */
+  app: string | null;
+  connected: boolean;
+  added: boolean;
+  claimed: boolean;
+  claimedTaskId: string | null;
+  /** Here for someone else's project, with none of their own. */
+  joined: boolean;
+  /** Finished or skipped. */
+  closed: boolean;
+}
+
 export interface Invitation {
   id: string;
   /** To a project, or to a workspace and every project in it. */
@@ -296,6 +310,20 @@ export function workspaceDetail(d: api.WorkspaceDetail): WorkspaceDetail {
     workspace: workspace(d.workspace ?? {}),
     members: (d.members ?? []).map((m) => ({ person: person(m.person), role: m.role === "owner" ? "owner" : "member", joinedAt: m.joinedAt ?? "", viaWorkspace: false })),
     invitations: (d.invitations ?? []).map(workspaceInvitation),
+  };
+}
+
+export function firstSteps(s: api.FirstSteps): FirstSteps {
+  const claimed = Boolean(s.claimedAt);
+  return {
+    app: s.app ?? null,
+    connected: Boolean(s.connectedAt),
+    // An app that's working on a task has something to work on, whoever added it.
+    added: claimed || Boolean(s.addedAt),
+    claimed,
+    claimedTaskId: s.claimedTaskId ?? null,
+    joined: s.joined ?? false,
+    closed: s.closed ?? false,
   };
 }
 
