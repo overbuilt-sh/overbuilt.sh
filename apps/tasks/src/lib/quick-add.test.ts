@@ -40,7 +40,7 @@ describe("parseQuickAdd", () => {
 
 describe("normalizers", () => {
   it("fill in what the server leaves out", () => {
-    const t = task({ id: "t1", title: "x", parentId: null, dueDate: null, assignee: null, claim: null, reminderAt: null, snoozedUntil: null, completedAt: null });
+    const t = task({ id: "t1", title: "x", parentId: null, dueDate: null, assignee: null, claim: null, reminderAt: null, snoozedUntil: null, completedAt: null, completedBy: null });
     expect(t.tags).toEqual([]);
     expect(t.links).toEqual([]);
     expect(t.status).toBe("todo");

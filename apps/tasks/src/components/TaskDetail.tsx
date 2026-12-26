@@ -220,7 +220,7 @@ function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; var
 
       <p className="tk-detail-footer">
         Created by {task.createdBy.name} {formatRelative(task.createdAt)} · Updated {formatRelative(task.updatedAt)}
-        {task.completedAt ? ` · Completed ${formatDateTime(task.completedAt)}` : ""}
+        {task.completedAt ? ` · ${task.status === "cancelled" ? "Cancelled" : "Completed"}${task.completedBy ? ` by ${task.completedBy.name}` : ""} ${formatDateTime(task.completedAt)}` : ""}
       </p>
       </div>
 

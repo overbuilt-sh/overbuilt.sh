@@ -369,6 +369,10 @@ model Task {
   reminder_at?: utcDateTime | null;
   snoozed_until?: utcDateTime | null;
   completed_at?: utcDateTime | null;
+
+  /** Who completed or cancelled it, when known. */
+  completed_by?: Person | null;
+
   subtask_count: int32;
   subtasks_done: int32;
   comment_count: int32;

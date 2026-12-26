@@ -40,6 +40,7 @@ struct TaskRow {
     reminded_at: Option<DateTime<Utc>>,
     snoozed_until: Option<DateTime<Utc>>,
     completed_at: Option<DateTime<Utc>>,
+    completed_by: Option<Uuid>,
     claim_id: Option<Uuid>,
     claim_user_id: Option<Uuid>,
     claim_agent: Option<String>,
@@ -83,6 +84,7 @@ impl TaskRow {
             reminded_at: self.reminded_at,
             snoozed_until: self.snoozed_until,
             completed_at: self.completed_at,
+            completed_by: self.completed_by.map(UserId::from_uuid),
             claim,
             position: self.position,
             created_at: self.created_at,
@@ -112,7 +114,7 @@ impl ViewRow {
 }
 
 const COLUMNS: &str = "t.id, t.project_id, t.parent_id, t.title, t.notes, t.status, t.priority, t.due_date, t.tags, t.links, \
-    t.assignee_id, t.assigned_by, t.assigned_at, t.created_by, t.reminder_at, t.reminded_at, t.snoozed_until, t.completed_at, \
+    t.assignee_id, t.assigned_by, t.assigned_at, t.created_by, t.reminder_at, t.reminded_at, t.snoozed_until, t.completed_at, t.completed_by, \
     t.claim_id, t.claim_user_id, t.claim_agent, t.claim_minutes, t.claimed_at, t.claim_expires_at, t.position, t.created_at, t.updated_at";
 
 /// Tasks with their subtask and comment counts.
@@ -156,8 +158,8 @@ impl TaskStore for PgTasks {
         Box::pin(async move {
             sqlx::query(
                 "INSERT INTO tasks (id, project_id, parent_id, title, notes, status, priority, due_date, tags, links, assignee_id, assigned_by,
-                    assigned_at, created_by, reminder_at, reminded_at, snoozed_until, completed_at, position, created_at, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)",
+                    assigned_at, created_by, reminder_at, reminded_at, snoozed_until, completed_at, position, created_at, updated_at, completed_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)",
             )
             .bind(task.id.as_uuid())
             .bind(task.project.as_uuid())
@@ -180,6 +182,7 @@ impl TaskStore for PgTasks {
             .bind(task.position)
             .bind(task.created_at)
             .bind(task.updated_at)
+            .bind(task.completed_by.map(UserId::as_uuid))
             .execute(&self.db)
             .await?;
             Ok(())
@@ -216,7 +219,7 @@ impl TaskStore for PgTasks {
                     claim_id = CASE WHEN $5 IN ('done', 'cancelled') THEN NULL ELSE claim_id END,
                     claim_expires_at = CASE WHEN claim_id = $20 THEN greatest(claim_expires_at, $18 + make_interval(mins => claim_minutes))
                                             ELSE claim_expires_at END,
-                    claim_moved = claim_moved AND status = $5
+                    claim_moved = claim_moved AND status = $5, completed_by = $21
                  WHERE id = $1 AND ($19 OR claim_id = $20 OR ($20 IS NULL AND (claim_id IS NULL OR claim_expires_at <= $18)))",
             )
             .bind(task.id.as_uuid())
@@ -239,6 +242,7 @@ impl TaskStore for PgTasks {
             .bind(task.updated_at)
             .bind(anyone)
             .bind(claim)
+            .bind(task.completed_by.map(UserId::as_uuid))
             .execute(&self.db)
             .await?;
             Ok(saved.rows_affected() > 0)

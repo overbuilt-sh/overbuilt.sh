@@ -222,7 +222,7 @@ impl Tasks {
             task.notes = self::notes(notes)?;
         }
         if let Some(status) = &new.status {
-            task.set_status(Status::parse(status)?, now);
+            task.set_status(Status::parse(status)?, actor.user, now);
         }
         if let Some(priority) = &new.priority {
             task.priority = Priority::parse(priority)?;
@@ -300,7 +300,7 @@ impl Tasks {
             }
         }
         if let Some(status) = &changes.status {
-            task.set_status(Status::parse(status)?, now);
+            task.set_status(Status::parse(status)?, actor.user, now);
             if task.status != was.status {
                 let summary = match task.status {
                     Status::Done => format!("completed “{}”", task.title),

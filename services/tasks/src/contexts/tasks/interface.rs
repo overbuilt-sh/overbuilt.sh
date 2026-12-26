@@ -47,6 +47,7 @@ pub async fn task_dtos(app: &App, views: &[TaskView]) -> Result<Vec<TaskDto>> {
             [
                 Some(view.task.created_by),
                 view.task.assignee,
+                view.task.completed_by,
                 view.task.live_claim(now).map(|claim| claim.user),
             ]
         })
@@ -90,6 +91,7 @@ pub async fn task_dtos(app: &App, views: &[TaskView]) -> Result<Vec<TaskDto>> {
                 reminder_at: Some(task.reminder_at.map(timestamp)),
                 snoozed_until: Some(task.snoozed_until.map(timestamp)),
                 completed_at: Some(task.completed_at.map(timestamp)),
+                completed_by: Some(task.completed_by.and_then(found)),
                 subtask_count: i32::try_from(view.subtask_count).unwrap_or(i32::MAX),
                 subtasks_done: i32::try_from(view.subtasks_done).unwrap_or(i32::MAX),
                 comment_count: i32::try_from(view.comment_count).unwrap_or(i32::MAX),
