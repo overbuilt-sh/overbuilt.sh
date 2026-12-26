@@ -1586,3 +1586,93 @@ async fn first_steps_tick_when_they_really_happen() {
     bob.post("/projects", json!({ "name": "Bob's own" })).await;
     assert_eq!(bob.get("/first-steps").await["joined"], false);
 }
+
+#[tokio::test]
+async fn a_blocked_task_waits_for_the_others() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    let token = ada.token(json!([{ "permissions": WORK_ON_TASKS, "resources": ["*"] }])).await;
+    let project = ada.post("/projects", json!({ "name": "Launch" })).await;
+    let other = ada.post("/projects", json!({ "name": "Other" })).await;
+    let (project, other) = (project["id"].as_str().unwrap(), other["id"].as_str().unwrap());
+    let new = async |title: &str, project: &str, blocked_by: Value| {
+        mcp_tool(
+            &world,
+            &token,
+            "create_task",
+            json!({ "title": title, "project_id": project, "blocked_by": blocked_by }),
+        )
+        .await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let design = new("Design", project, json!([])).await;
+    let build = new("Build", project, json!([design])).await;
+    let ship = new("Ship", project, json!([build, build])).await;
+    let elsewhere = new("Elsewhere", other, json!([])).await;
+    let set = async |id: &str, blockers: Value| {
+        ada.status(
+            Method::PUT,
+            &format!("/tasks/{id}/blocked-by"),
+            Some(json!({ "task_ids": blockers })),
+        )
+        .await
+    };
+
+    // No circles, however long, no blocking itself, and nothing from other projects or its own subtasks.
+    assert_eq!(set(&design, json!([ship])).await, 400);
+    assert_eq!(set(&design, json!([design])).await, 400);
+    assert_eq!(set(&design, json!([elsewhere])).await, 400);
+    let sub = ada
+        .post("/tasks", json!({ "title": "Sketch", "parent_id": design, "tags": [], "links": [] }))
+        .await;
+    assert_eq!(set(&design, json!([sub["id"]])).await, 400);
+    assert_eq!(set(sub["id"].as_str().unwrap(), json!([design])).await, 400);
+    let detail = ada.get(&format!("/tasks/{build}")).await;
+    assert_eq!(titles(&json!({ "tasks": detail["blocked_by"] })), ["Design"]);
+    assert_eq!(titles(&json!({ "tasks": detail["blocks"] })), ["Ship"]);
+    assert_eq!(detail["task"]["open_blockers"], json!([design]));
+
+    // An app is told what comes first. Finishing that frees the next one, and only that.
+    let refused = mcp_refused(&world, &token, "claim_task", json!({ "task_id": build })).await;
+    assert!(refused.contains("“Design”") && refused.contains(&design), "{refused}");
+    mcp_tool(&world, &token, "complete_task", json!({ "task_id": design })).await;
+    mcp_refused(&world, &token, "claim_task", json!({ "task_id": ship })).await;
+    let claimed = mcp_tool(&world, &token, "claim_task", json!({ "task_id": build })).await;
+    // A claim covers this too.
+    let refused = mcp_refused(&world, &token, "update_task", json!({ "task_id": build, "blocked_by": [] })).await;
+    assert!(refused.contains("has claimed this task"), "{refused}");
+    let release = json!({ "task_id": build, "claim_id": claimed["claim_id"] });
+    mcp_tool(&world, &token, "release_task", release).await;
+
+    // Reopening blocks it again; taking the blocker out, or cancelling it, doesn't.
+    ada.patch(&format!("/tasks/{design}"), json!({ "status": "todo" })).await;
+    mcp_refused(&world, &token, "claim_task", json!({ "task_id": build })).await;
+    let freed = mcp_tool(&world, &token, "update_task", json!({ "task_id": build, "blocked_by": [] })).await;
+    assert!(array(&freed, "open_blockers").is_empty());
+    ada.patch(&format!("/tasks/{build}"), json!({ "status": "cancelled" })).await;
+    assert!(array(&ada.get(&format!("/tasks/{ship}")).await["task"], "open_blockers").is_empty());
+
+    // A task that moves away leaves its dependencies behind.
+    ada.patch(&format!("/tasks/{ship}"), json!({ "project_id": other })).await;
+    assert!(array(&ada.get(&format!("/tasks/{ship}")).await, "blocked_by").is_empty());
+}
+
+#[tokio::test]
+async fn blocking_each_other_at_once_makes_no_circle() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    for _ in 0..5 {
+        let a = ada.task(json!({ "title": "A", "tags": [], "links": [] })).await;
+        let b = ada.task(json!({ "title": "B", "tags": [], "links": [] })).await;
+        let set = async |task: &Value, blocker: &Value| {
+            let path = format!("/tasks/{}/blocked-by", task["id"].as_str().unwrap());
+            ada.status(Method::PUT, &path, Some(json!({ "task_ids": [blocker["id"]] }))).await
+        };
+        let (one, two) = tokio::join!(set(&a, &b), set(&b, &a));
+        let mut statuses = [one, two];
+        statuses.sort_unstable();
+        assert_eq!(statuses, [200, 400]);
+    }
+}

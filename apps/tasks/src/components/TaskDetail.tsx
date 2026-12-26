@@ -16,6 +16,7 @@ import {
   EmptyState,
   ExternalLinkIcon,
   Input,
+  LockIcon,
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
@@ -37,7 +38,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent, ty
 import { commentsApi, tasksApi } from "../api";
 import { dueState, formatDueDetail, formatMoment, fromDateTimeLocal, isISODate, localToday, snoozePresets, toDateTimeLocal } from "../lib/dates";
 import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, claimHolder, formatMinutes, isOpen, normalizeTag, type Link as TaskLink, type Priority, type Status, type Task, type TaskDetail as Detail } from "../lib/model";
-import { TASKS_KEY, updateTask, uploadFile, useComments, useLiveClaim, useProject, useProjects, useTask, useTaskActivity, useTasksMutation, type TaskPatch } from "../lib/queries";
+import { TASKS_KEY, updateTask, uploadFile, useComments, useLiveClaim, useProject, useProjects, useTask, useTaskActivity, useTaskList, useTasksMutation, type TaskPatch } from "../lib/queries";
 import { Favicon } from "./Favicon";
 import { LoadError, ProjectLabel, TaskCheck, WorkBadge } from "./atoms";
 import { Markdown, MarkdownInput } from "./Markdown";
@@ -109,7 +110,7 @@ function DetailSkeleton({ variant, onClose }: { variant: string; onClose: (() =>
 }
 
 function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; variant: TaskDetailProps["variant"]; onClose: (() => void) | undefined; hrefFor: (id: string) => string }) {
-  const { task, subtasks, project } = detail;
+  const { task, subtasks, blockedBy, blocks, project } = detail;
   const queryClient = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { toggle, shownDone } = useToggleDone();
@@ -206,6 +207,8 @@ function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; var
 
       <ClaimBanner task={task} />
 
+      <BlockedBanner task={task} blockedBy={blockedBy} />
+
       <SnoozeBanner task={task} onUnsnooze={() => patch.mutate({ snoozedUntil: null })} />
 
       <Properties task={task} onPatch={(p) => patch.mutate(p)} />
@@ -213,6 +216,8 @@ function DetailBody({ detail, variant, onClose, hrefFor }: { detail: Detail; var
       <NotesSection key={`notes-${task.id}`} task={task} onSave={(notes) => patch.mutateAsync({ notes })} />
 
       {task.parentId ? null : <SubtasksSection task={task} subtasks={subtasks} hrefFor={hrefFor} />}
+
+      <BlockersSection key={`blockers-${task.id}`} task={task} blockedBy={blockedBy} blocks={blocks} hrefFor={hrefFor} />
 
       <LinksSection task={task} />
 
@@ -303,6 +308,21 @@ function ClaimBanner({ task }: { task: Task }) {
       <Button variant="outline" size="sm" loading={release.isPending} onClick={() => release.mutate()}>
         {claim.person.id === me.id ? "Take it back" : "Release it"}
       </Button>
+    </div>
+  );
+}
+
+/* ---------- Blocked ---------- */
+
+function BlockedBanner({ task, blockedBy }: { task: Task; blockedBy: Task[] }) {
+  const open = blockedBy.filter(isOpen);
+  if (open.length === 0 || !isOpen(task)) return null;
+  return (
+    <div className="tk-snoozed" role="status">
+      <LockIcon />
+      <span>
+        Blocked by <strong>{open.length === 1 ? `“${open[0]!.title}”` : `${open.length} tasks`}</strong>. AI apps can't start it until {open.length === 1 ? "that's" : "they're"} done.
+      </span>
     </div>
   );
 }
@@ -673,7 +693,7 @@ function SubtasksSection({ task, subtasks, hrefFor }: { task: Task; subtasks: Ta
                 <Link to={hrefFor(s.id)} className="tk-subtask-title">
                   {s.title}
                 </Link>
-                {s.claim ? <WorkBadge task={s} /> : null}
+                {s.claim || s.openBlockers.length > 0 ? <WorkBadge task={s} /> : null}
                 {s.assignee ? <Avatar name={s.assignee.name} size="sm" label={`Assigned to ${s.assignee.name}`} /> : null}
               </li>
             ))}
@@ -682,6 +702,128 @@ function SubtasksSection({ task, subtasks, hrefFor }: { task: Task; subtasks: Ta
       ) : null}
       <QuickAdd parentId={task.id} placeholder="Add a subtask" label="New subtask" compact />
     </section>
+  );
+}
+
+/* ---------- Dependencies ---------- */
+
+const MAX_BLOCKERS = 20;
+
+/** What has to be done before this task can start, and what waits for this one. */
+function BlockersSection({ task, blockedBy, blocks, hrefFor }: { task: Task; blockedBy: Task[]; blocks: Task[]; hrefFor: (id: string) => string }) {
+  const { toggle, shownDone } = useToggleDone();
+  const [adding, setAdding] = useState(false);
+  const save = useTasksMutation((taskIds: string[]) => tasksApi.setBlockers({ id: task.id, taskIds }), { errorTitle: "Couldn't change what blocks this" });
+  const ids = blockedBy.map((t) => t.id);
+  const row = (t: Task, onRemove?: () => void) => (
+    <li key={t.id} data-done={shownDone(t) || undefined}>
+      <TaskCheck done={shownDone(t)} priority={t.priority} title={t.title} onToggle={() => toggle(t)} size="sm" />
+      <Link to={hrefFor(t.id)} className="tk-subtask-title">
+        {t.title}
+      </Link>
+      <WorkBadge task={t} />
+      {onRemove ? (
+        <Button variant="ghost" size="icon-sm" aria-label={`Stop “${t.title}” blocking this`} title="Remove" disabled={save.isPending} onClick={onRemove}>
+          <XIcon />
+        </Button>
+      ) : null}
+    </li>
+  );
+  return (
+    <>
+      <section className="tk-detail-section" aria-labelledby={`blockers-${task.id}`}>
+        <div className="tk-detail-section-head">
+          <h3 id={`blockers-${task.id}`}>Blocked by</h3>
+          {!adding && ids.length < MAX_BLOCKERS ? (
+            <Button variant="ghost" size="sm" onClick={() => setAdding(true)}>
+              <PlusIcon />
+              Add task
+            </Button>
+          ) : null}
+        </div>
+        {blockedBy.length > 0 ? (
+          <ul className="tk-subtasks">{blockedBy.map((t) => row(t, () => save.mutate(ids.filter((id) => id !== t.id))))}</ul>
+        ) : !adding ? (
+          <p className="tk-quiet">Nothing. It can start any time.</p>
+        ) : null}
+        {adding ? (
+          <BlockerPicker
+            task={task}
+            exclude={[task.id, ...ids, ...blocks.map((t) => t.id)]}
+            busy={save.isPending}
+            onPick={(id) => void save.mutateAsync([...ids, id]).then(() => setAdding(false), () => undefined)}
+            onCancel={() => setAdding(false)}
+          />
+        ) : null}
+      </section>
+      {blocks.length > 0 ? (
+        <section className="tk-detail-section" aria-labelledby={`blocks-${task.id}`}>
+          <div className="tk-detail-section-head">
+            <h3 id={`blocks-${task.id}`}>Blocks</h3>
+          </div>
+          <ul className="tk-subtasks">{blocks.map((t) => row(t))}</ul>
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+/** Finds an open task in the project; a subtask can also wait for the ones beside it. */
+function BlockerPicker({ task, exclude, busy, onPick, onCancel }: { task: Task; exclude: string[]; busy: boolean; onPick: (id: string) => void; onCancel: () => void }) {
+  const [text, setText] = useState("");
+  const project = useTaskList({ projectId: task.projectId, limit: 500 });
+  const siblings = useTaskList({ parentId: task.parentId ?? "", limit: 500 }, { enabled: Boolean(task.parentId) });
+  const words = text.trim().toLowerCase();
+  const found = [...(siblings.data ?? []), ...(project.data ?? [])].filter(
+    (t) => !exclude.includes(t.id) && t.id !== task.parentId && t.title.toLowerCase().includes(words),
+  );
+  const shown = found.slice(0, 8);
+  return (
+    <div
+      className="tk-link-form"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }}
+    >
+      <Input
+        value={text}
+        onChange={(e) => setText(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || !words || !shown[0] || busy) return;
+          e.preventDefault();
+          onPick(shown[0].id);
+        }}
+        placeholder="Find a task in this project"
+        aria-label="Find a task that must be done first"
+        autoFocus
+      />
+      {project.isLoading ? (
+        <Skeleton width="100%" height="2rem" />
+      ) : project.isError ? (
+        <LoadError error={project.error} retry={() => void project.refetch()} what="tasks" />
+      ) : shown.length > 0 ? (
+        <ul className="tk-picker">
+          {shown.map((t) => (
+            <li key={t.id}>
+              <button type="button" disabled={busy} onClick={() => onPick(t.id)}>
+                {t.title}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="tk-quiet">{words ? "No open task matches." : "There are no other open tasks here."}</p>
+      )}
+      <div className="tk-editor-actions">
+        {found.length > shown.length ? <span className="tk-quiet">{found.length - shown.length} more. Type to narrow it down.</span> : null}
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
   );
 }
 

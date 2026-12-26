@@ -3,12 +3,12 @@ use std::sync::Arc;
 use chrono::Utc;
 use contracts::tasks::v1::server::{
     RequestContext, Tasks as TasksApi, TasksClaimTaskServerError, TasksCreateTaskServerError, TasksDeleteTaskServerError,
-    TasksGetTaskServerError, TasksListTagsServerError, TasksListTasksServerError, TasksReleaseTaskServerError, TasksSetLinksServerError,
-    TasksSetTagsServerError, TasksUpdateTaskServerError, tasks_router,
+    TasksGetTaskServerError, TasksListTagsServerError, TasksListTasksServerError, TasksReleaseTaskServerError, TasksSetBlockersServerError,
+    TasksSetLinksServerError, TasksSetTagsServerError, TasksUpdateTaskServerError, tasks_router,
 };
 use contracts::tasks::v1::types::{
-    Accepted, Claim as ClaimDto, ClaimTask, ClaimedTask, CreateTask, Link as LinkDto, ListTagsRequest, ListTasksRequest, SetLinks, SetTags,
-    Tag, TagList, Task as TaskDto, TaskDetail as TaskDetailDto, TaskId as TaskIdRequest, TaskList, UpdateTask,
+    Accepted, Claim as ClaimDto, ClaimTask, ClaimedTask, CreateTask, Link as LinkDto, ListTagsRequest, ListTasksRequest, SetBlockers,
+    SetLinks, SetTags, Tag, TagList, Task as TaskDto, TaskDetail as TaskDetailDto, TaskId as TaskIdRequest, TaskList, UpdateTask,
 };
 
 use super::application::{Length, Link, NewTask, Status, TaskChanges, TaskQuery, TaskView};
@@ -24,6 +24,7 @@ failures!(
     TasksUpdateTaskServerError,
     TasksSetTagsServerError,
     TasksSetLinksServerError,
+    TasksSetBlockersServerError,
     TasksClaimTaskServerError,
     TasksReleaseTaskServerError,
     TasksDeleteTaskServerError,
@@ -95,6 +96,7 @@ pub async fn task_dtos(app: &App, views: &[TaskView]) -> Result<Vec<TaskDto>> {
                 subtask_count: i32::try_from(view.subtask_count).unwrap_or(i32::MAX),
                 subtasks_done: i32::try_from(view.subtasks_done).unwrap_or(i32::MAX),
                 comment_count: i32::try_from(view.comment_count).unwrap_or(i32::MAX),
+                open_blockers: view.open_blockers.iter().map(ToString::to_string).collect(),
                 position: task.position,
                 created_at: timestamp(task.created_at),
                 updated_at: timestamp(task.updated_at),
@@ -120,6 +122,10 @@ pub async fn claim(app: &App, actor: &Actor, task: TaskId, minutes: Option<i32>,
 
 pub fn task_id(raw: &str) -> Result<TaskId> {
     id(raw, TaskId::parse, "task")
+}
+
+pub fn task_ids(raw: &[String]) -> Result<Vec<TaskId>> {
+    raw.iter().map(|raw| task_id(raw)).collect()
 }
 
 fn links(links: Vec<LinkDto>) -> Result<Vec<Link>> {
@@ -195,6 +201,7 @@ pub fn new_task(
         links,
         assignee: assignee.as_deref().map(|raw| id(raw, UserId::parse, "assignee")).transpose()?,
         reminder_at: reminder_at.as_deref().map(|raw| parse_timestamp(raw, "reminder_at")).transpose()?,
+        blocked_by: Vec::new(),
     })
 }
 
@@ -242,6 +249,8 @@ impl TasksApi for Http {
         Ok(TaskDetailDto {
             task: Some(Box::new(one_task(&self.app, &detail.view).await?)),
             subtasks: task_dtos(&self.app, &detail.subtasks).await?,
+            blocked_by: task_dtos(&self.app, &detail.blocked_by).await?,
+            blocks: task_dtos(&self.app, &detail.blocks).await?,
             project: project_dtos(&self.app, std::slice::from_ref(&detail.project))
                 .await?
                 .pop()
@@ -296,6 +305,13 @@ impl TasksApi for Http {
             .tasks
             .set_links(&actor, task_id(&request.id)?, links(request.links)?)
             .await?;
+        Ok(one_task(&self.app, &view).await?)
+    }
+
+    async fn set_blockers(&self, context: RequestContext, request: SetBlockers) -> Result<TaskDto, TasksSetBlockersServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let blockers = task_ids(&request.task_ids)?;
+        let view = self.app.tasks.set_blockers(&actor, task_id(&request.id)?, &blockers).await?;
         Ok(one_task(&self.app, &view).await?)
     }
 

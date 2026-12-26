@@ -19,6 +19,7 @@ A to-do list for you, the people you work with, and your AI assistant.
 - **Add things quickly.** Type `Send the invoice @fri !high #clients`, and the date, priority and tag are filled in.
 - **Work together.** Share a project by email, assign tasks, and talk about them in the comments.
 - **Keep everything in one place.** Add notes, subtasks, links and files to any task.
+- **Put things in order.** Say which tasks block a task, and it's marked as blocked until they're done.
 - **Get reminded.** Pick a time to be reminded, or snooze a task until you're ready for it.
 - **Let your assistant help.** Ask it what's due this week, or have it turn your meeting notes into tasks.
 
@@ -101,6 +102,8 @@ opencode mcp add overbuilt --global --url https://api.overbuilt.sh/tasks/v1/mcp 
 ### Using more than one assistant
 
 Before an assistant starts on a task, it claims it. The first one gets it, and the others are told it's taken and move on. You'll see who's working on what on the website, and you can take a task back at any time.
+
+An assistant can't claim a task that's blocked by unfinished ones, so work gets done in the right order. Your assistant can set that up too: ask it to break a project into tasks and say what depends on what.
 
 If an assistant stops halfway, its claim runs out by itself after 15 minutes. For longer work it can ask for up to 6 hours, or keep the task until it's done. A task kept that way stays taken until the assistant finishes or you take it back.
 
