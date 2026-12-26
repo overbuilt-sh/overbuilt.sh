@@ -3,12 +3,13 @@ use std::sync::Arc;
 use contracts::tasks::v1::server::{
     Projects as ProjectsApi, ProjectsAcceptInvitationServerError, ProjectsCancelInvitationServerError, ProjectsCreateProjectServerError,
     ProjectsDeclineInvitationServerError, ProjectsDeleteProjectServerError, ProjectsGetProjectServerError, ProjectsInviteServerError,
-    ProjectsListInvitationsServerError, ProjectsListProjectsServerError, ProjectsRemoveMemberServerError, ProjectsUpdateProjectServerError,
-    RequestContext, Workspaces as WorkspacesApi, WorkspacesAcceptWorkspaceInvitationServerError,
-    WorkspacesCancelWorkspaceInvitationServerError, WorkspacesCreateWorkspaceServerError, WorkspacesDeclineWorkspaceInvitationServerError,
-    WorkspacesDeleteWorkspaceServerError, WorkspacesGetWorkspaceServerError, WorkspacesInviteToWorkspaceServerError,
-    WorkspacesListWorkspaceInvitationsServerError, WorkspacesListWorkspacesServerError, WorkspacesRemoveWorkspaceMemberServerError,
-    WorkspacesUpdateWorkspaceServerError, projects_router, workspaces_router,
+    ProjectsListInvitationsServerError, ProjectsListProjectsServerError, ProjectsRemoveMemberServerError,
+    ProjectsResendInvitationServerError, ProjectsUpdateProjectServerError, RequestContext, Workspaces as WorkspacesApi,
+    WorkspacesAcceptWorkspaceInvitationServerError, WorkspacesCancelWorkspaceInvitationServerError, WorkspacesCreateWorkspaceServerError,
+    WorkspacesDeclineWorkspaceInvitationServerError, WorkspacesDeleteWorkspaceServerError, WorkspacesGetWorkspaceServerError,
+    WorkspacesInviteToWorkspaceServerError, WorkspacesListWorkspaceInvitationsServerError, WorkspacesListWorkspacesServerError,
+    WorkspacesRemoveWorkspaceMemberServerError, WorkspacesResendWorkspaceInvitationServerError, WorkspacesUpdateWorkspaceServerError,
+    projects_router, workspaces_router,
 };
 use contracts::tasks::v1::types::{
     Accepted, CreateProject, CreateWorkspace, Invitation as InvitationDto, InvitationList, InvitationRef, Invite, ListInvitationsRequest,
@@ -30,6 +31,7 @@ failures!(
     ProjectsUpdateProjectServerError,
     ProjectsDeleteProjectServerError,
     ProjectsInviteServerError,
+    ProjectsResendInvitationServerError,
     ProjectsCancelInvitationServerError,
     ProjectsRemoveMemberServerError,
     ProjectsListInvitationsServerError,
@@ -43,6 +45,7 @@ failures!(
     WorkspacesInviteToWorkspaceServerError,
     WorkspacesCancelWorkspaceInvitationServerError,
     WorkspacesRemoveWorkspaceMemberServerError,
+    WorkspacesResendWorkspaceInvitationServerError,
     WorkspacesListWorkspaceInvitationsServerError,
     WorkspacesAcceptWorkspaceInvitationServerError,
     WorkspacesDeclineWorkspaceInvitationServerError,
@@ -103,6 +106,8 @@ pub async fn invitation_dtos(app: &App, invitations: &[(Invitation, String)]) ->
             email: invitation.email.clone(),
             invited_by: people.get(&invitation.invited_by).map(|inviter| Box::new(person(inviter))),
             created_at: timestamp(invitation.created_at),
+            emailed_at: timestamp(invitation.emailed_at),
+            email_failed: invitation.email_failed,
         })
         .collect())
 }
@@ -235,6 +240,8 @@ pub async fn workspace_invitation_dtos(app: &App, invitations: &[(WorkspaceInvit
             email: invitation.email.clone(),
             invited_by: people.get(&invitation.invited_by).map(|inviter| Box::new(person(inviter))),
             created_at: timestamp(invitation.created_at),
+            emailed_at: timestamp(invitation.emailed_at),
+            email_failed: invitation.email_failed,
         })
         .collect())
 }
@@ -317,6 +324,19 @@ impl ProjectsApi for Http {
         let project = project_id(&request.id)?;
         let invitation = self.app.projects.invite(&actor, project, &request.email).await?;
         let name = self.app.projects.detail(&actor, project).await?.view.project.name;
+        Ok(invitation_dtos(&self.app, &[(invitation, name)]).await?.remove(0))
+    }
+
+    async fn resend_invitation(
+        &self,
+        context: RequestContext,
+        request: InvitationRef,
+    ) -> Result<InvitationDto, ProjectsResendInvitationServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let project = project_id(&request.id)?;
+        let invitation = id(&request.invitation_id, InvitationId::parse, "invitation")?;
+        let invitation = self.app.projects.resend_invitation(&actor, project, invitation).await?;
+        let name = self.app.projects.name(project).await?;
         Ok(invitation_dtos(&self.app, &[(invitation, name)]).await?.remove(0))
     }
 
@@ -445,6 +465,19 @@ impl WorkspacesApi for Http {
         let id = workspace_id(&request.id)?;
         let invitation = self.app.projects.invite_to_workspace(&actor, id, &request.email).await?;
         let workspace = self.app.projects.workspace_detail(&actor, id).await?.view.workspace;
+        Ok(workspace_invitation_dtos(&self.app, &[(invitation, workspace)]).await?.remove(0))
+    }
+
+    async fn resend_workspace_invitation(
+        &self,
+        context: RequestContext,
+        request: InvitationRef,
+    ) -> Result<WorkspaceInvitationDto, WorkspacesResendWorkspaceInvitationServerError> {
+        let actor = self.app.actor(&context.headers).await?;
+        let workspace = workspace_id(&request.id)?;
+        let invitation = id(&request.invitation_id, InvitationId::parse, "invitation")?;
+        let invitation = self.app.projects.resend_workspace_invitation(&actor, workspace, invitation).await?;
+        let workspace = self.app.projects.workspace_detail(&actor, workspace).await?.view.workspace;
         Ok(workspace_invitation_dtos(&self.app, &[(invitation, workspace)]).await?.remove(0))
     }
 

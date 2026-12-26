@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 
 use crate::kernel::{InvitationId, ProjectId, Result, UserId, WorkspaceId, invalid};
 
@@ -259,6 +259,16 @@ pub struct WorkspaceMember {
     pub joined_at: DateTime<Utc>,
 }
 
+/// Which kind of invitation an id is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvitationKind {
+    Project,
+    Workspace,
+}
+
+/// How long to wait before emailing the same invitation again.
+pub const RESEND_AFTER: Duration = Duration::minutes(1);
+
 #[derive(Debug, Clone)]
 pub struct WorkspaceInvitation {
     pub id: InvitationId,
@@ -266,6 +276,10 @@ pub struct WorkspaceInvitation {
     pub email: String,
     pub invited_by: UserId,
     pub created_at: DateTime<Utc>,
+    /// When it was last emailed, or that was tried.
+    pub emailed_at: DateTime<Utc>,
+    /// The last email didn't go out.
+    pub email_failed: bool,
 }
 
 impl WorkspaceInvitation {
@@ -276,6 +290,8 @@ impl WorkspaceInvitation {
             email: normalize_email(email)?,
             invited_by,
             created_at: now,
+            emailed_at: now,
+            email_failed: false,
         })
     }
 
@@ -291,6 +307,10 @@ pub struct Invitation {
     pub email: String,
     pub invited_by: UserId,
     pub created_at: DateTime<Utc>,
+    /// When it was last emailed, or that was tried.
+    pub emailed_at: DateTime<Utc>,
+    /// The last email didn't go out.
+    pub email_failed: bool,
 }
 
 impl Invitation {
@@ -301,6 +321,8 @@ impl Invitation {
             email: normalize_email(email)?,
             invited_by,
             created_at: now,
+            emailed_at: now,
+            email_failed: false,
         })
     }
 

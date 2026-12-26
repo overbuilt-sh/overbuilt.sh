@@ -110,6 +110,12 @@ model Invitation {
   email: string;
   invited_by: Person;
   created_at: utcDateTime;
+
+  /** When it was last emailed, or that was tried. */
+  emailed_at: utcDateTime;
+
+  /** The last email didn't go out. The invitation still stands. */
+  email_failed: boolean;
 }
 
 model InvitationList {
@@ -192,6 +198,11 @@ interface Projects {
     | Invitation
     | Failures;
 
+  /** Emails a pending invitation again, at most once a minute. */
+  @post
+  @route("/projects/{id}/invitations/{invitation_id}/resend")
+  resendInvitation(...InvitationRef): Invitation | Failures;
+
   @delete
   @route("/projects/{id}/invitations/{invitation_id}")
   cancelInvitation(...InvitationRef): Accepted | Failures;
@@ -246,6 +257,12 @@ model WorkspaceInvitation {
   email: string;
   invited_by: Person;
   created_at: utcDateTime;
+
+  /** When it was last emailed, or that was tried. */
+  emailed_at: utcDateTime;
+
+  /** The last email didn't go out. The invitation still stands. */
+  email_failed: boolean;
 }
 
 model WorkspaceInvitationList {
@@ -295,6 +312,11 @@ interface Workspaces {
   @post @route("/workspaces/{id}/invitations") inviteToWorkspace(...Invite):
     | WorkspaceInvitation
     | Failures;
+
+  /** Emails a pending invitation again, at most once a minute. */
+  @post
+  @route("/workspaces/{id}/invitations/{invitation_id}/resend")
+  resendWorkspaceInvitation(...InvitationRef): WorkspaceInvitation | Failures;
 
   @delete
   @route("/workspaces/{id}/invitations/{invitation_id}")
