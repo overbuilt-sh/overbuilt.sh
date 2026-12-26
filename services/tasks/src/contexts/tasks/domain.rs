@@ -238,6 +238,8 @@ pub struct Task {
     pub reminded_at: Option<DateTime<Utc>>,
     pub snoozed_until: Option<DateTime<Utc>>,
     pub completed_at: Option<DateTime<Utc>>,
+    /// Who closed it; unknown for some tasks closed before this was kept.
+    pub completed_by: Option<UserId>,
     /// The last claim on it, which may have expired: see [`Task::live_claim`].
     pub claim: Option<Claim>,
     pub position: f64,
@@ -273,6 +275,7 @@ impl Task {
             reminded_at: None,
             snoozed_until: None,
             completed_at: None,
+            completed_by: None,
             claim: None,
             position,
             created_at: now,
@@ -280,12 +283,13 @@ impl Task {
         })
     }
 
-    /// Done and cancelled tasks are closed; closing records when.
-    pub fn set_status(&mut self, status: Status, now: DateTime<Utc>) {
+    /// Done and cancelled tasks are closed; closing records when and by whom.
+    pub fn set_status(&mut self, status: Status, by: UserId, now: DateTime<Utc>) {
         if status == self.status {
             return;
         }
         self.completed_at = if status.is_open() { None } else { Some(now) };
+        self.completed_by = self.completed_at.map(|_| by);
         self.status = status;
     }
 
@@ -364,12 +368,14 @@ mod tests {
     fn closing_records_when_and_reopening_clears_it() {
         let now = Utc::now();
         let mut task = task();
-        task.set_status(Status::Done, now);
+        let by = UserId::generate();
+        task.set_status(Status::Done, by, now);
+        assert_eq!(task.completed_by, Some(by));
         assert_eq!(task.completed_at, Some(now));
-        task.set_status(Status::Cancelled, now + Duration::hours(1));
+        task.set_status(Status::Cancelled, by, now + Duration::hours(1));
         assert_eq!(task.completed_at, Some(now + Duration::hours(1)));
-        task.set_status(Status::InProgress, now);
-        assert_eq!(task.completed_at, None);
+        task.set_status(Status::InProgress, by, now);
+        assert_eq!((task.completed_at, task.completed_by), (None, None));
     }
 
     #[test]

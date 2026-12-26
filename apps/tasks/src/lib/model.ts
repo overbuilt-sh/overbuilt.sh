@@ -87,6 +87,8 @@ export interface Task {
   reminderAt: string | null;
   snoozedUntil: string | null;
   completedAt: string | null;
+  /** Who completed or cancelled it, when known. */
+  completedBy: Person | null;
   subtaskCount: number;
   subtasksDone: number;
   commentCount: number;
@@ -235,6 +237,7 @@ export function task(t: api.Task): Task {
     reminderAt: t.reminderAt ?? null,
     snoozedUntil: t.snoozedUntil ?? null,
     completedAt: t.completedAt ?? null,
+    completedBy: t.completedBy ? person(t.completedBy) : null,
     subtaskCount: t.subtaskCount ?? 0,
     subtasksDone: t.subtasksDone ?? 0,
     commentCount: t.commentCount ?? 0,

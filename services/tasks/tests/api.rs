@@ -272,6 +272,7 @@ async fn tasks_carry_details_and_close() {
         .patch(&format!("/tasks/{id}"), json!({ "due_date": null, "status": "done" }))
         .await;
     assert!(updated["due_date"].is_null() && updated["completed_at"].is_string());
+    assert_eq!(updated["completed_by"]["id"], updated["created_by"]["id"]);
     let tagged = ada
         .ok(Method::PUT, &format!("/tasks/{id}/tags"), Some(json!({ "tags": ["shipped"] })))
         .await;
@@ -284,7 +285,7 @@ async fn tasks_carry_details_and_close() {
         ["Write the post"]
     );
     let reopened = ada.patch(&format!("/tasks/{id}"), json!({ "status": "in_progress" })).await;
-    assert!(reopened["completed_at"].is_null());
+    assert!(reopened["completed_at"].is_null() && reopened["completed_by"].is_null());
 
     // Search, tags, and the activity log.
     assert_eq!(titles(&ada.get("/tasks?q=post").await), ["Write the post"]);
