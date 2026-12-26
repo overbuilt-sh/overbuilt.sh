@@ -12,6 +12,8 @@ The API is defined in [`contracts/identity/v1`](../../contracts/identity/v1) and
 
 - `oauth`: apps acting for a user with their consent. It covers registration, authorization with PKCE, rotating refresh tokens, and the user's connected apps. An app's access tokens are API tokens tied to its grant.
 
+- `billing`: plans, prices, discounts, and who has what, by paying through Whop or by being given it. Without `WHOP_API_KEY` nothing can be bought and the rest works; with it, `WHOP_ACCOUNT_ID`, `WHOP_PRODUCT_ID` and `WHOP_WEBHOOK_SECRET` are required. Whop's webhook goes to `/identity/v1/billing/whop` with the `membership.*` and `payment.*` events. Locally it uses Whop's sandbox.
+
 `src/auth.rs` sits across them: it turns a request's cookie or bearer token into a principal, and serves `POST /introspect` for other services.
 
 Each context lives in `src/contexts/<context>/` with `domain`, `application`, `infrastructure` and `interface` layers; see the repository's `AGENTS.md`.

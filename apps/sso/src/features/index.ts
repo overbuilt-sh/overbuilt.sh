@@ -3,6 +3,8 @@ import { apiTokens } from "./api-tokens";
 import { connectedApps } from "./connected-apps";
 import { home } from "./home";
 import { oauthConsent } from "./oauth-consent";
+import { plan } from "./plan";
+import { planAdmin } from "./plan-admin";
 import { profile } from "./profile";
 import { resetPassword } from "./reset-password";
 import { sessionsFeature } from "./sessions";
@@ -22,4 +24,6 @@ export const features: Feature[] = [
   apiTokens,
   connectedApps,
   oauthConsent,
+  plan,
+  planAdmin,
 ];

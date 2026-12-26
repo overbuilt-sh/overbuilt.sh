@@ -1,6 +1,8 @@
 import { joinWaitlist } from "../features/early-access/api";
 import { EarlyAccess } from "../features/early-access/EarlyAccess";
 import { Machine } from "../features/machine/Machine";
+import { loadPlans } from "../features/pricing/api";
+import { Pricing } from "../features/pricing/Pricing";
 import { Tasks } from "../features/tasks/Tasks";
 import { mount } from "./mount";
 
@@ -16,6 +18,7 @@ mount(
     </section>
     <Machine />
     <Tasks />
+    <Pricing load={loadPlans} />
     <EarlyAccess join={joinWaitlist} />
   </>,
 );

@@ -1,7 +1,8 @@
 //! identity: accounts shared by every Overbuilt app. Sign-up and sign-in (email
 //! and password, or an emailed code or link), sessions, scoped API tokens, and
 //! OAuth 2.1 for apps such as MCP clients, and the introspection endpoint other
-//! services authenticate requests with. Also the early-access waitlist.
+//! services authenticate requests with. Also plans and who has them, and the
+//! early-access waitlist.
 
 mod auth;
 mod contexts;
@@ -15,6 +16,8 @@ use sqlx::migrate::Migrator;
 
 use contexts::accounts::application::Accounts;
 use contexts::accounts::infrastructure::{Argon2Hasher, KitMailer, PgAccountStore};
+use contexts::billing::application::Billing;
+use contexts::billing::infrastructure::{PgBilling, Whop};
 use contexts::oauth::application::OAuth;
 use contexts::oauth::infrastructure::PgOAuthStore;
 use contexts::sessions::application::Sessions;
@@ -36,6 +39,8 @@ pub(crate) struct App {
     pub tokens: Arc<Tokens<PgTokenStore>>,
     pub oauth: OAuth<PgOAuthStore, PgTokenStore>,
     pub waitlist: Waitlist<PgWaitlistStore>,
+    pub billing: Billing<PgBilling, Arc<Whop>>,
+    pub whop: Arc<Whop>,
     pub settings: Settings,
 }
 
@@ -44,6 +49,8 @@ pub(crate) struct Settings {
     /// apps. Unset, the cookie belongs to the host that set it.
     pub cookie_domain: Option<String>,
     pub secure_cookies: bool,
+    /// What the platform's other services show to ask about people's plans.
+    pub platform_key: Option<String>,
 }
 
 impl kit::Service for Identity {
@@ -77,7 +84,10 @@ impl kit::Service for Identity {
         };
         let tokens = Arc::new(Tokens::new(PgTokenStore::new(context.db.clone())));
 
+        let whop = Arc::new(Whop::from_config(config)?);
         let app = Arc::new(App {
+            billing: Billing::new(PgBilling::new(context.db.clone()), whop.clone(), &public_url),
+            whop,
             oauth: OAuth::new(PgOAuthStore::new(context.db.clone()), tokens.clone(), &issuer, &public_url),
             accounts: Accounts::new(PgAccountStore::new(context.db.clone()), Argon2Hasher, mailer, public_url),
             sessions: Sessions::new(PgSessionStore::new(context.db.clone())),
@@ -86,7 +96,19 @@ impl kit::Service for Identity {
             settings: Settings {
                 cookie_domain: config.setting("COOKIE_DOMAIN"),
                 secure_cookies: !local,
+                platform_key: config.setting(kit::auth::PLATFORM_KEY),
             },
+        });
+
+        let sweeping = app.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Billing::<PgBilling, Arc<Whop>>::SWEEP_INTERVAL);
+            loop {
+                interval.tick().await;
+                if let Err(error) = sweeping.billing.sweep(chrono::Utc::now()).await {
+                    tracing::error!(%error, "checking memberships failed");
+                }
+            }
         });
 
         Ok(axum::Router::new()
@@ -95,6 +117,7 @@ impl kit::Service for Identity {
             .merge(contexts::tokens::router(app.clone()))
             .merge(contexts::oauth::router(app.clone()))
             .merge(contexts::waitlist::router(app.clone()))
+            .merge(contexts::billing::router(app.clone()))
             .merge(auth::router(app)))
     }
 }

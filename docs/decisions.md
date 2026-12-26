@@ -44,6 +44,20 @@ One account for every Overbuilt app, in its own `identity` service.
 - **Emailed codes:** signing in with an emailed code creates the account if the
   address has none, so there's no separate passwordless sign-up.
 
+## Plans and payments
+
+- **In `identity`:** a plan belongs to an account and covers every app. Other
+  services ask `POST /identity/v1/entitlements` what someone's plans unlock, with
+  a key the platform makes up at start, and check names such as `webhooks`,
+  never plan ids.
+- **Plans, prices and discounts are rows**, changed at sso.overbuilt.sh/admin/plans
+  by whoever is in `billing_admins`. The home page and the plan page read them.
+  To change a price, add one and stop selling the old; subscribers keep theirs.
+- **Whop takes the money** and doesn't hold our prices: each checkout tells it
+  what to charge. Its webhooks only say which membership to read back.
+- **Grants** give a plan without paying, for life or until a date.
+- **Unpublished plans show nowhere**, so Pro ships dark and launches whole.
+
 ## Frontend
 
 - **Organized by feature, not by page.** A feature owns its UI, state and API

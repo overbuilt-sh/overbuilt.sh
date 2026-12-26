@@ -88,6 +88,13 @@ impl<S: AccountStore, H: PasswordHasher, M: Mailer> Accounts<S, H, M> {
         Ok(self.store.user(id).await?)
     }
 
+    pub async fn user_by_email(&self, email: &str) -> Result<Option<User>> {
+        match Email::parse(email) {
+            Ok(email) => Ok(self.store.user_by_email(&email).await?),
+            Err(_) => Ok(None),
+        }
+    }
+
     pub async fn sign_up(&self, email: &str, password: &str, display_name: &str, now: DateTime<Utc>) -> Result<User> {
         let email = Email::parse(email).map_err(|error| AccountError::Invalid(error.to_string()))?;
         let display_name = DisplayName::parse(display_name)?;
