@@ -418,3 +418,243 @@ interface Waitlist {
    */
   @post @route("/waitlist") join(...JoinWaitlistRequest): Accepted;
 }
+
+// Billing
+
+/** A sale on a price. Whoever subscribes while it runs keeps paying less. */
+model Discount {
+  id: string;
+  price_id: string;
+  percent_off: int32;
+  label: string;
+  starts_at: utcDateTime;
+  ends_at?: utcDateTime | null;
+}
+
+/** One way to pay for a plan, in US cents. */
+model Price {
+  id: string;
+  amount_cents: int32;
+  interval: "month" | "year" | "once";
+  published: boolean;
+
+  /** What it costs today; the same as `amount_cents` unless there's a discount. */
+  current_amount_cents: int32;
+
+  /** The discount running now, if any. */
+  discount?: Discount | null;
+}
+
+model Plan {
+  id: string;
+  name: string;
+  tagline: string;
+  highlights: string[];
+  entitlements: string[];
+
+  /** Order on the pricing page; a higher plan includes more. */
+  position: int32;
+
+  published: boolean;
+
+  /** None for the free plan. */
+  prices: Price[];
+}
+
+model PlanList {
+  plans: Plan[];
+}
+
+model Subscription {
+  price_id: string;
+  interval: "month" | "year" | "once";
+
+  /** As Whop calls it: active, trialing, past_due, completed. */
+  status: string;
+
+  /** What each renewal costs. */
+  amount_cents?: int32 | null;
+
+  /** When it renews, or ends if it was cancelled. */
+  current_period_end?: utcDateTime | null;
+
+  cancel_at_period_end: boolean;
+
+  /** Where to change the card and see receipts. */
+  manage_url?: string | null;
+}
+
+/** The signed-in person's plan and why they have it. */
+model MyPlan {
+  plan_id: string;
+  plan_name: string;
+  entitlements: string[];
+
+  /** The one they pay for. */
+  subscription?: Subscription | null;
+
+  /** They were given the plan. */
+  granted: boolean;
+
+  /** When that runs out; absent for life. */
+  granted_until?: utcDateTime | null;
+
+  /** Whether they may change plans and grants. */
+  admin: boolean;
+}
+
+model StartCheckout {
+  @minLength(1) @maxLength(40) price_id: string;
+}
+
+model CheckoutLink {
+  url: string;
+}
+
+model SetRenewal {
+  /** False cancels at the end of what's paid for; true takes that back. */
+  renew: boolean;
+}
+
+interface Billing {
+  /** What's for sale. Public. */
+  @get @route("/plans") listPlans(): PlanList;
+  @get @route("/plan") myPlan(): MyPlan | Unauthorized | Forbidden;
+  @post @route("/plan/checkout") startCheckout(...StartCheckout):
+    | CheckoutLink
+    | Unauthorized
+    | Forbidden
+    | NotFound
+    | Conflict;
+  @post @route("/plan/renewal") setRenewal(...SetRenewal):
+    | MyPlan
+    | Unauthorized
+    | Forbidden
+    | NotFound
+    | Conflict;
+}
+
+model SavePlan {
+  @path id: string;
+  @minLength(1) @maxLength(40) name: string;
+  @minLength(1) @maxLength(200) tagline: string;
+  @maxItems(20) highlights: string[];
+  @maxItems(20) entitlements: string[];
+  position: int32;
+  published: boolean;
+}
+
+model AddPrice {
+  @minLength(2) @maxLength(40) id: string;
+  @minLength(2) @maxLength(40) plan_id: string;
+  amount_cents: int32;
+  interval: "month" | "year" | "once";
+  published: boolean;
+}
+
+model PublishPrice {
+  @path id: string;
+  published: boolean;
+}
+
+model AddDiscount {
+  @minLength(2) @maxLength(40) price_id: string;
+  percent_off: int32;
+  @minLength(1) @maxLength(60) label: string;
+
+  /** Now, if absent. */
+  starts_at?: utcDateTime | null;
+
+  ends_at?: utcDateTime | null;
+}
+
+model DiscountList {
+  discounts: Discount[];
+}
+
+/** A plan someone has without paying. */
+model Grant {
+  id: string;
+  email: string;
+  display_name: string;
+  plan_id: string;
+  note: string;
+  granted_at: utcDateTime;
+
+  /** Absent for life. */
+  expires_at?: utcDateTime | null;
+}
+
+model GrantList {
+  grants: Grant[];
+}
+
+model AddGrant {
+  /** Who gets it; they need an account. */
+  @format("email") @maxLength(254) email: string;
+
+  @minLength(2) @maxLength(40) plan_id: string;
+
+  /** Leave out for life. */
+  expires_at?: utcDateTime | null;
+
+  @maxLength(200) note: string;
+}
+
+/** Changing what's for sale and giving plans away, for billing admins signed in to the app. */
+interface BillingAdmin {
+  /** Every plan and price, published or not. */
+  @get @route("/admin/plans") listAllPlans():
+    | PlanList
+    | Unauthorized
+    | Forbidden;
+  @put @route("/admin/plans/{id}") savePlan(...SavePlan):
+    | Accepted
+    | Unauthorized
+    | Forbidden;
+
+  /** A price's amount never changes: add another and unpublish the old one. */
+  @post @route("/admin/prices") addPrice(...AddPrice):
+    | Accepted
+    | Unauthorized
+    | Forbidden
+    | NotFound
+    | Conflict;
+  @patch @route("/admin/prices/{id}") publishPrice(...PublishPrice):
+    | Accepted
+    | Unauthorized
+    | Forbidden
+    | NotFound;
+
+  /** Running and planned ones. */
+  @get @route("/admin/discounts") listDiscounts():
+    | DiscountList
+    | Unauthorized
+    | Forbidden;
+  @post @route("/admin/discounts") addDiscount(...AddDiscount):
+    | Accepted
+    | Unauthorized
+    | Forbidden
+    | NotFound;
+
+  /** Ends it now. */
+  @delete @route("/admin/discounts/{id}") endDiscount(@path id: string):
+    | Accepted
+    | Unauthorized
+    | Forbidden
+    | NotFound;
+  @get @route("/admin/grants") listGrants():
+    | GrantList
+    | Unauthorized
+    | Forbidden;
+  @post @route("/admin/grants") addGrant(...AddGrant):
+    | Accepted
+    | Unauthorized
+    | Forbidden
+    | NotFound;
+  @delete @route("/admin/grants/{id}") revokeGrant(@path id: string):
+    | Accepted
+    | Unauthorized
+    | Forbidden
+    | NotFound;
+}

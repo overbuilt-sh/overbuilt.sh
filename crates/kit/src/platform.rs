@@ -101,11 +101,17 @@ impl Platform {
     async fn build(&self, own_url: &str) -> Result<(Router, Vec<sqlx::PgPool>)> {
         let mut router = Router::new();
         let mut databases = Vec::new();
+        let mut key = [0u8; 32];
+        getrandom::fill(&mut key).map_err(|error| anyhow::anyhow!("no randomness: {error}"))?;
+        let key: String = key.iter().map(|byte| format!("{byte:02x}")).collect();
         for service in &self.services {
             let mut config = Config::load(service.name, service.default_port)?;
             config.addr = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
             if config.setting("PLATFORM_URL").is_none() {
                 config = config.with_setting("PLATFORM_URL", own_url);
+            }
+            if config.setting(crate::auth::PLATFORM_KEY).is_none() {
+                config = config.with_setting(crate::auth::PLATFORM_KEY, key.clone());
             }
             let db = db::connect(&config).await?;
             databases.push(db.clone());

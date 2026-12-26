@@ -62,6 +62,8 @@ pub enum Denied {
     SessionRequired,
     /// An API token whose policies don't grant what was asked.
     NotPermitted,
+    /// Someone who isn't a billing admin.
+    AdminRequired,
     /// Something broke; the message is safe to show.
     Internal(String),
 }
@@ -81,6 +83,7 @@ macro_rules! denied_into {
                     $crate::auth::Denied::NotPermitted => {
                         Self::Forbidden(Forbidden { message: "this token's policies don't allow that".into() })
                     }
+                    $crate::auth::Denied::AdminRequired => Self::Forbidden(Forbidden { message: "this is for billing admins".into() }),
                     $crate::auth::Denied::Internal(message) => Self::Internal(message),
                 }
             }

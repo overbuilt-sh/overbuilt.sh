@@ -10,6 +10,7 @@
 //! - `waitlist`: addresses that asked for early access, from the home page.
 
 pub mod accounts;
+pub mod billing;
 pub mod oauth;
 pub mod sessions;
 pub mod tokens;

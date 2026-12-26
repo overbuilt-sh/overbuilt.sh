@@ -17,6 +17,11 @@ use crate::{Config, Environment};
 /// The cookie identity sets for a signed-in browser.
 pub const SESSION_COOKIE: &str = "ob_session";
 
+/// The setting with the secret services show each other, and the header it goes
+/// in. [`crate::Platform`] makes one up for the services it runs together.
+pub const PLATFORM_KEY: &str = "PLATFORM_KEY";
+pub const PLATFORM_KEY_HEADER: &str = "x-overbuilt-platform-key";
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Policy {
     pub permissions: Vec<String>,
