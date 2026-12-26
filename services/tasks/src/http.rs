@@ -7,7 +7,7 @@ use contracts::tasks::v1::types::Person as PersonDto;
 use kit::auth::{CredentialKind, Principal, Scope};
 
 use crate::App;
-use crate::contexts::people::application::Person;
+use crate::contexts::people::application::{Person, Step};
 use crate::kernel::{Actor, ClaimId, Error, Grant, Permission, ProjectId, Result, UserId, invalid};
 
 /// Carries the claim an app holds on the task it's changing.
@@ -23,6 +23,7 @@ impl App {
             .transpose()?;
         let actor = actor(&principal).holding(claim);
         self.people.remember(&actor).await?;
+        self.people.reached(&actor, Step::Connected).await?;
         Ok(actor)
     }
 }

@@ -1542,3 +1542,47 @@ async fn is_healthy_and_ready() {
     assert_eq!(world.tasks.get("/healthz").await.status(), 200);
     assert_eq!(world.tasks.get("/readyz").await.status(), 200);
 }
+
+#[tokio::test]
+async fn first_steps_tick_when_they_really_happen() {
+    let world = World::new().await;
+    let ada = world.person("Ada").await;
+    let bob = world.person("Bob").await;
+    let steps = ada.get("/first-steps").await;
+    for step in ["app", "connected_at", "added_at", "claimed_at"] {
+        assert!(steps[step].is_null(), "{steps}");
+    }
+    assert_eq!((&steps["joined"], &steps["closed"]), (&json!(false), &json!(false)));
+
+    // What Ada does herself doesn't count.
+    ada.task(json!({ "title": "By hand", "tags": [], "links": [] })).await;
+    assert!(ada.get("/first-steps").await["added_at"].is_null());
+
+    // An app's first request connects it, then each step follows.
+    let token = ada.token(json!([{ "permissions": WORK_ON_TASKS, "resources": ["*"] }])).await;
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} });
+    assert_eq!(mcp(&world, Some(&token), list).await.status(), 200);
+    let steps = ada.get("/first-steps").await;
+    assert_eq!(steps["app"], "test");
+    assert!(steps["connected_at"].is_string() && steps["added_at"].is_null(), "{steps}");
+    let task = mcp_tool(&world, &token, "create_task", json!({ "title": "By the app" })).await;
+    let steps = ada.get("/first-steps").await;
+    assert!(steps["added_at"].is_string() && steps["claimed_at"].is_null(), "{steps}");
+    mcp_tool(&world, &token, "claim_task", json!({ "task_id": task["id"] })).await;
+    assert_eq!(ada.get("/first-steps").await["claimed_task_id"], task["id"]);
+
+    // Closing is for good, and only for whoever did it.
+    ada.post("/first-steps/close", json!({})).await;
+    assert_eq!(ada.get("/first-steps").await["closed"], true);
+    assert_eq!(bob.get("/first-steps").await["closed"], false);
+
+    // Bob is only here for Ada's project, until he has one of his own.
+    let project = ada.post("/projects", json!({ "name": "Launch" })).await;
+    let path = format!("/projects/{}/invitations", project["id"].as_str().unwrap());
+    let invitation = ada.post(&path, json!({ "email": bob.email })).await;
+    let accept = format!("/invitations/{}/accept", invitation["id"].as_str().unwrap());
+    bob.post(&accept, json!({})).await;
+    assert_eq!(bob.get("/first-steps").await["joined"], true);
+    bob.post("/projects", json!({ "name": "Bob's own" })).await;
+    assert_eq!(bob.get("/first-steps").await["joined"], false);
+}

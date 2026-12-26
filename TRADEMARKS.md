@@ -10,4 +10,4 @@ You may use them to run this code for development and to contribute to it, and y
 
 If you publish or host your own version, give it another name, logo and fonts, so nobody mistakes it for Overbuilt.
 
-The logos in `apps/sso/src/features/connected-apps/logos/` belong to their owners. See the [licence there](apps/sso/src/features/connected-apps/logos/LICENSE).
+The logos in `packages/ui/src/app-logo/logos/` belong to their owners. See the [licence there](packages/ui/src/app-logo/logos/LICENSE).

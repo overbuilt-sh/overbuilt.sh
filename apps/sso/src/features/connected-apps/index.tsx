@@ -1,11 +1,11 @@
 import type { Connection } from "@contracts/identity/v1/types";
 import { defineFeature, errorMessage, formatDateTime, formatRelative, useQuery, useQueryClient } from "@overbuilt/runtime";
 import { Alert, Button, Card, ConfirmDialog, EmptyState, ExternalLinkIcon, GridIcon, Skeleton, toast } from "@overbuilt/ui";
+import { AppLogo } from "@overbuilt/ui/app-logo";
 import { useState } from "react";
 import { oauth, tokens } from "../../api";
 import { PageBody, PageHeader } from "../../components/page";
 import { permissionLabels, resourceSummary } from "../api-tokens/policy";
-import { AppLogo } from "./AppLogo";
 import "./connected-apps.css";
 
 /* Apps the user let act for them through OAuth, such as MCP clients, and disconnecting them. */

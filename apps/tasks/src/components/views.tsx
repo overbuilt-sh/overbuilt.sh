@@ -112,7 +112,7 @@ export function ViewTabs<T extends string>({ value, onChange, tabs, label }: { v
 }
 
 /** A project's (or the inbox's) tasks: the view bar, quick add, grouped open tasks, completed on request, and the task panel. */
-export function ProjectTaskView({ project, emptyHint, tabs }: { project: Project; emptyHint?: ReactNode; tabs?: ReactNode }) {
+export function ProjectTaskView({ project, emptyHint, tabs, intro }: { project: Project; emptyHint?: ReactNode; tabs?: ReactNode; /** Above the tasks, scrolling with them. */ intro?: ReactNode }) {
   const options = useListOptions("due");
   const open = useTaskList({ projectId: project.id, limit: 500 });
   const done = useTaskList({ projectId: project.id, status: "done,cancelled", limit: 100 }, { enabled: options.showDone });
@@ -123,6 +123,7 @@ export function ProjectTaskView({ project, emptyHint, tabs }: { project: Project
     <>
       <ListToolbar options={options} count={open.data?.length} groups={groups} tabs={tabs} />
       <TaskListBody top={<QuickAdd projectId={project.id} placeholder={project.isInbox ? "Add a task to your inbox" : `Add a task to ${project.name}`} variant="row" />}>
+        {intro}
         {open.isLoading ? (
           <TaskListSkeleton />
         ) : open.isError ? (

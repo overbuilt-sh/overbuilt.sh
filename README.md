@@ -36,10 +36,18 @@ The first time, your browser opens so you can sign in and choose which projects 
 
 ### Claude Code
 
-Run this, then type `/mcp` in Claude Code, pick **overbuilt** and choose **Authenticate**:
+Run this, then sign in when your browser opens:
 
 ```bash
-claude mcp add --transport http --scope user overbuilt https://api.overbuilt.sh/tasks/v1/mcp
+claude mcp add --transport http --scope user overbuilt https://api.overbuilt.sh/tasks/v1/mcp && claude mcp login overbuilt
+```
+
+### Codex
+
+Run this, then sign in when your browser opens:
+
+```bash
+codex mcp add overbuilt --url https://api.overbuilt.sh/tasks/v1/mcp
 ```
 
 ### Claude
@@ -77,19 +85,10 @@ Add this to `.vscode/mcp.json`:
 
 ### OpenCode
 
-Add this to `opencode.json`, then run `/mcps` to sign in:
+Run this, then sign in when your browser opens:
 
-```json
-{
-  "mcp": {
-    "servers": {
-      "overbuilt": {
-        "type": "remote",
-        "url": "https://api.overbuilt.sh/tasks/v1/mcp"
-      }
-    }
-  }
-}
+```bash
+opencode mcp add overbuilt --global --url https://api.overbuilt.sh/tasks/v1/mcp && opencode mcp auth overbuilt
 ```
 
 ### Things to ask

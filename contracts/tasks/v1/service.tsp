@@ -679,6 +679,28 @@ model MarkRead {
   ids: string[];
 }
 
+/** How far the caller is in getting started. A step is filled in when it really happens. */
+model FirstSteps {
+  /** The first app they connected, by name. */
+  app?: string | null;
+
+  connected_at?: utcDateTime | null;
+
+  /** When an app first added a task for them. */
+  added_at?: utcDateTime | null;
+
+  /** When an app first started on a task for them, and which one. */
+  claimed_at?: utcDateTime | null;
+
+  claimed_task_id?: string | null;
+
+  /** They joined someone else's project and have none of their own. */
+  joined: boolean;
+
+  /** They finished or skipped the list. */
+  closed: boolean;
+}
+
 /** What needs the caller's attention, and their notifications. */
 interface Home {
   /** Open tasks that are the caller's (assigned to them, or unassigned and created by them), not snoozed, that are overdue, due soon, reminded, newly assigned, commented on or urgent: most pressing first. */
@@ -692,4 +714,9 @@ interface Home {
   @post @route("/notifications/read") markRead(...MarkRead):
     | Accepted
     | Failures;
+
+  @get @route("/first-steps") firstSteps(): FirstSteps | Failures;
+
+  /** Puts the first steps away for good. */
+  @post @route("/first-steps/close") closeFirstSteps(): Accepted | Failures;
 }
