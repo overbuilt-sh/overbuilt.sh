@@ -144,6 +144,10 @@ export interface Invitation {
   email: string;
   invitedBy: Person;
   createdAt: string;
+  /** When it was last emailed, or that was tried. */
+  emailedAt: string;
+  /** The last email didn't go out; the invitation still stands. */
+  emailFailed: boolean;
 }
 
 export interface ProjectDetail {
@@ -282,6 +286,8 @@ export function workspaceInvitation(i: api.WorkspaceInvitation): Invitation {
     email: i.email ?? "",
     invitedBy: person(i.invitedBy),
     createdAt: i.createdAt ?? "",
+    emailedAt: i.emailedAt ?? i.createdAt ?? "",
+    emailFailed: i.emailFailed ?? false,
   };
 }
 
@@ -302,6 +308,8 @@ export function invitation(i: api.Invitation): Invitation {
     email: i.email ?? "",
     invitedBy: person(i.invitedBy),
     createdAt: i.createdAt ?? "",
+    emailedAt: i.emailedAt ?? i.createdAt ?? "",
+    emailFailed: i.emailFailed ?? false,
   };
 }
 

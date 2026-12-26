@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, Utc};
 use futures_util::future::BoxFuture;
 
-pub use super::domain::{Color, Invitation, Membership, Project, Role, Workspace, WorkspaceInvitation, WorkspaceMember};
+pub use super::domain::{
+    Color, Invitation, InvitationKind, Membership, Project, RESEND_AFTER, Role, Workspace, WorkspaceInvitation, WorkspaceMember,
+};
 use crate::contexts::feed::application::{Activity, Feed};
 use crate::contexts::people::application::People;
 use crate::kernel::{Actor, Error, InvitationId, Permission, ProjectId, Result, UserId, WorkspaceId, invalid};
@@ -34,6 +36,10 @@ pub trait ProjectStore: Send + Sync {
     fn project_invitations(&self, project: ProjectId) -> BoxFuture<'_, anyhow::Result<Vec<Invitation>>>;
     fn invitations_to<'a>(&'a self, email: &'a str) -> BoxFuture<'a, anyhow::Result<Vec<Invitation>>>;
     fn delete_invitation(&self, id: InvitationId) -> BoxFuture<'_, anyhow::Result<bool>>;
+    /// Notes that an invitation is being emailed again; false if that was done
+    /// less than [`RESEND_AFTER`] ago and went out. One atomic step.
+    fn start_resend(&self, kind: InvitationKind, id: InvitationId, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>>;
+    fn set_email_failed(&self, kind: InvitationKind, id: InvitationId, failed: bool) -> BoxFuture<'_, anyhow::Result<()>>;
 
     fn insert_workspace<'a>(&'a self, workspace: &'a Workspace, owner: &'a WorkspaceMember) -> BoxFuture<'a, anyhow::Result<()>>;
     fn workspace(&self, id: WorkspaceId) -> BoxFuture<'_, anyhow::Result<Option<Workspace>>>;
@@ -312,7 +318,7 @@ impl Projects {
             return Err(Error::Forbidden("only the owner can invite people".into()));
         }
         let now = Utc::now();
-        let invitation = Invitation::new(id, email, actor.user, now)?;
+        let mut invitation = Invitation::new(id, email, actor.user, now)?;
         let members = self.store.members(id).await?;
         let people = self.people.many(members.iter().map(|member| member.user)).await?;
         if people.values().any(|person| invitation.is_for(&person.email)) {
@@ -331,23 +337,75 @@ impl Projects {
                 now,
             ))
             .await?;
-        let message = kit::mail::Template::new(format!("{} invited you to {}", actor.display_name, project.name))
+        invitation.email_failed = self.email_invitation(actor, &invitation, &project).await?;
+        Ok(invitation)
+    }
+
+    /// Emails a pending invitation again.
+    pub async fn resend_invitation(&self, actor: &Actor, project: ProjectId, id: InvitationId) -> Result<Invitation> {
+        let (project, role) = self.access(actor, project, Permission::ProjectsEdit).await?;
+        if role != Role::Owner {
+            return Err(Error::Forbidden("only the owner can invite people".into()));
+        }
+        let mut invitation = match self.store.invitation(id).await? {
+            Some(found) if found.project == project.id => found,
+            _ => return Err(Error::NotFound("invitation")),
+        };
+        invitation.emailed_at = self.start_resend(InvitationKind::Project, id).await?;
+        invitation.email_failed = self.email_invitation(actor, &invitation, &project).await?;
+        Ok(invitation)
+    }
+
+    async fn email_invitation(&self, actor: &Actor, invitation: &Invitation, project: &Project) -> Result<bool> {
+        let what = format!("the project “{}” on Overbuilt Tasks.", project.name);
+        self.send_invitation(
+            actor,
+            InvitationKind::Project,
+            invitation.id,
+            &invitation.email,
+            &project.name,
+            &what,
+        )
+        .await
+    }
+
+    async fn start_resend(&self, kind: InvitationKind, id: InvitationId) -> Result<DateTime<Utc>> {
+        let now = Utc::now();
+        if self.store.start_resend(kind, id, now).await? {
+            Ok(now)
+        } else {
+            Err(invalid("that was just emailed; wait a minute before sending it again"))
+        }
+    }
+
+    /// Emails an invitation. True if it didn't go out: the invitation stands,
+    /// and they'll see it when they sign in, but its sender should know.
+    async fn send_invitation(
+        &self,
+        actor: &Actor,
+        kind: InvitationKind,
+        id: InvitationId,
+        to: &str,
+        name: &str,
+        what: &str,
+    ) -> Result<bool> {
+        let message = kit::mail::Template::new(format!("{} invited you to {name}", actor.display_name))
+            .text(format!("{} ({}) invited you to {what}", actor.display_name, actor.email))
             .text(format!(
-                "{} ({}) invited you to the project “{}” on Overbuilt Tasks.",
-                actor.display_name, actor.email, project.name
+                "Sign in as {to} to accept. If you don't have an account yet, signing up with that address works too."
             ))
-            .text("Sign in with this email address to accept. If you don't have an account yet, signing up with it works too.")
             .button("View the invitation", format!("{}/", self.app_url))
             .note("If you don't know them, you can ignore this email.")
-            .message(
-                invitation.email.clone(),
-                format!("{} invited you to “{}” on Overbuilt Tasks", actor.display_name, project.name),
-            );
-        if let Err(error) = self.mailer.send(message).await {
-            // The invitation stands; they'll see it when they sign in.
-            tracing::warn!(%error, "couldn't email an invitation");
-        }
-        Ok(invitation)
+            .message(to, format!("{} invited you to “{name}” on Overbuilt Tasks", actor.display_name));
+        let failed = match self.mailer.send(message).await {
+            Ok(()) => false,
+            Err(error) => {
+                tracing::warn!(%error, "couldn't email an invitation");
+                true
+            }
+        };
+        self.store.set_email_failed(kind, id, failed).await?;
+        Ok(failed)
     }
 
     pub async fn cancel_invitation(&self, actor: &Actor, project: ProjectId, invitation: InvitationId) -> Result<()> {
@@ -561,7 +619,7 @@ impl Projects {
 
     pub async fn invite_to_workspace(&self, actor: &Actor, id: WorkspaceId, email: &str) -> Result<WorkspaceInvitation> {
         let workspace = self.owned_workspace(actor, id, "invite people").await?;
-        let invitation = WorkspaceInvitation::new(id, email, actor.user, Utc::now())?;
+        let mut invitation = WorkspaceInvitation::new(id, email, actor.user, Utc::now())?;
         let members = self.store.workspace_members(id).await?;
         let people = self.people.many(members.iter().map(|member| member.user)).await?;
         if people.values().any(|person| invitation.is_for(&person.email)) {
@@ -570,22 +628,38 @@ impl Projects {
         if !self.store.insert_workspace_invitation(&invitation).await? {
             return Err(invalid(format!("{} is already invited", invitation.email)));
         }
-        let message = kit::mail::Template::new(format!("{} invited you to {}", actor.display_name, workspace.name))
-            .text(format!(
-                "{} ({}) invited you to the workspace “{}” on Overbuilt Tasks, with every project in it.",
-                actor.display_name, actor.email, workspace.name
-            ))
-            .text("Sign in with this email address to accept. If you don't have an account yet, signing up with it works too.")
-            .button("View the invitation", format!("{}/", self.app_url))
-            .note("If you don't know them, you can ignore this email.")
-            .message(
-                invitation.email.clone(),
-                format!("{} invited you to “{}” on Overbuilt Tasks", actor.display_name, workspace.name),
-            );
-        if let Err(error) = self.mailer.send(message).await {
-            tracing::warn!(%error, "couldn't email a workspace invitation");
-        }
+        invitation.email_failed = self.email_workspace_invitation(actor, &invitation, &workspace).await?;
         Ok(invitation)
+    }
+
+    /// Emails a pending workspace invitation again.
+    pub async fn resend_workspace_invitation(
+        &self,
+        actor: &Actor,
+        workspace: WorkspaceId,
+        id: InvitationId,
+    ) -> Result<WorkspaceInvitation> {
+        let workspace = self.owned_workspace(actor, workspace, "invite people").await?;
+        let mut invitation = match self.store.workspace_invitation(id).await? {
+            Some(found) if found.workspace == workspace.id => found,
+            _ => return Err(Error::NotFound("invitation")),
+        };
+        invitation.emailed_at = self.start_resend(InvitationKind::Workspace, id).await?;
+        invitation.email_failed = self.email_workspace_invitation(actor, &invitation, &workspace).await?;
+        Ok(invitation)
+    }
+
+    async fn email_workspace_invitation(&self, actor: &Actor, invitation: &WorkspaceInvitation, workspace: &Workspace) -> Result<bool> {
+        let what = format!("the workspace “{}” on Overbuilt Tasks, with every project in it.", workspace.name);
+        self.send_invitation(
+            actor,
+            InvitationKind::Workspace,
+            invitation.id,
+            &invitation.email,
+            &workspace.name,
+            &what,
+        )
+        .await
     }
 
     pub async fn cancel_workspace_invitation(&self, actor: &Actor, workspace: WorkspaceId, invitation: InvitationId) -> Result<()> {

@@ -6,7 +6,10 @@ use futures_util::future::BoxFuture;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::application::{Color, Invitation, Membership, Project, ProjectStore, Role, Workspace, WorkspaceInvitation, WorkspaceMember};
+use super::application::{
+    Color, Invitation, InvitationKind, Membership, Project, ProjectStore, RESEND_AFTER, Role, Workspace, WorkspaceInvitation,
+    WorkspaceMember,
+};
 use crate::kernel::{InvitationId, ProjectId, UserId, WorkspaceId};
 
 pub struct PgProjects {
@@ -52,15 +55,17 @@ fn role(raw: &str) -> anyhow::Result<Role> {
     Role::parse(raw).context("stored role is unknown")
 }
 
-type InvitationRow = (Uuid, Uuid, String, Uuid, DateTime<Utc>);
+type InvitationRow = (Uuid, Uuid, String, Uuid, DateTime<Utc>, Option<DateTime<Utc>>, bool);
 
-fn invitation((id, project, email, invited_by, created_at): InvitationRow) -> Invitation {
+fn invitation((id, project, email, invited_by, created_at, emailed_at, email_failed): InvitationRow) -> Invitation {
     Invitation {
         id: InvitationId::from_uuid(id),
         project: ProjectId::from_uuid(project),
         email,
         invited_by: UserId::from_uuid(invited_by),
         created_at,
+        emailed_at: emailed_at.unwrap_or(created_at),
+        email_failed,
     }
 }
 
@@ -72,7 +77,14 @@ const PROJECT: &str =
 const ACCESS: &str = "SELECT m.project_id, m.user_id, m.role, m.joined_at, false AS via_workspace, 0 AS pref FROM memberships m
      UNION ALL
      SELECT p.id, w.user_id, 'member', w.joined_at, true, 1 FROM projects p JOIN workspace_members w ON w.workspace_id = p.workspace_id";
-const INVITATION: &str = "SELECT id, project_id, email, invited_by, created_at FROM invitations";
+fn invitations_table(kind: InvitationKind) -> &'static str {
+    match kind {
+        InvitationKind::Project => "invitations",
+        InvitationKind::Workspace => "workspace_invitations",
+    }
+}
+
+const INVITATION: &str = "SELECT id, project_id, email, invited_by, created_at, emailed_at, email_failed FROM invitations";
 
 async fn insert_project(transaction: &mut sqlx::PgConnection, project: &Project, owner: &Membership) -> anyhow::Result<bool> {
     let inserted = sqlx::query(
@@ -266,7 +278,7 @@ impl ProjectStore for PgProjects {
     fn insert_invitation<'a>(&'a self, invitation: &'a Invitation) -> BoxFuture<'a, anyhow::Result<bool>> {
         Box::pin(async move {
             let inserted = sqlx::query(
-                "INSERT INTO invitations (id, project_id, email, invited_by, created_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+                "INSERT INTO invitations (id, project_id, email, invited_by, created_at, emailed_at) VALUES ($1, $2, $3, $4, $5, $5) ON CONFLICT DO NOTHING",
             )
             .bind(invitation.id.as_uuid())
             .bind(invitation.project.as_uuid())
@@ -319,6 +331,35 @@ impl ProjectStore for PgProjects {
                 .execute(&self.db)
                 .await?;
             Ok(deleted.rows_affected() == 1)
+        })
+    }
+
+    fn start_resend(&self, kind: InvitationKind, id: InvitationId, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>> {
+        Box::pin(async move {
+            let started = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE {} SET emailed_at = $2 WHERE id = $1 AND (email_failed OR emailed_at IS NULL OR emailed_at <= $3)",
+                invitations_table(kind)
+            )))
+            .bind(id.as_uuid())
+            .bind(now)
+            .bind(now - RESEND_AFTER)
+            .execute(&self.db)
+            .await?;
+            Ok(started.rows_affected() == 1)
+        })
+    }
+
+    fn set_email_failed(&self, kind: InvitationKind, id: InvitationId, failed: bool) -> BoxFuture<'_, anyhow::Result<()>> {
+        Box::pin(async move {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE {} SET email_failed = $2 WHERE id = $1",
+                invitations_table(kind)
+            )))
+            .bind(id.as_uuid())
+            .bind(failed)
+            .execute(&self.db)
+            .await?;
+            Ok(())
         })
     }
 
@@ -463,7 +504,7 @@ impl ProjectStore for PgProjects {
     fn insert_workspace_invitation<'a>(&'a self, invitation: &'a WorkspaceInvitation) -> BoxFuture<'a, anyhow::Result<bool>> {
         Box::pin(async move {
             let inserted = sqlx::query(
-                "INSERT INTO workspace_invitations (id, workspace_id, email, invited_by, created_at) VALUES ($1, $2, $3, $4, $5)
+                "INSERT INTO workspace_invitations (id, workspace_id, email, invited_by, created_at, emailed_at) VALUES ($1, $2, $3, $4, $5, $5)
                  ON CONFLICT DO NOTHING",
             )
             .bind(invitation.id.as_uuid())
@@ -523,7 +564,8 @@ impl ProjectStore for PgProjects {
 }
 
 const WORKSPACE: &str = "SELECT w.id, w.name, w.owner_id, w.created_at FROM workspaces w";
-const WORKSPACE_INVITATION: &str = "SELECT id, workspace_id, email, invited_by, created_at FROM workspace_invitations";
+const WORKSPACE_INVITATION: &str =
+    "SELECT id, workspace_id, email, invited_by, created_at, emailed_at, email_failed FROM workspace_invitations";
 
 type WorkspaceRow = (Uuid, String, Uuid, DateTime<Utc>);
 
@@ -536,13 +578,15 @@ fn workspace((id, name, owner, created_at): WorkspaceRow) -> Workspace {
     }
 }
 
-fn workspace_invitation((id, workspace, email, invited_by, created_at): InvitationRow) -> WorkspaceInvitation {
+fn workspace_invitation((id, workspace, email, invited_by, created_at, emailed_at, email_failed): InvitationRow) -> WorkspaceInvitation {
     WorkspaceInvitation {
         id: InvitationId::from_uuid(id),
         workspace: WorkspaceId::from_uuid(workspace),
         email,
         invited_by: UserId::from_uuid(invited_by),
         created_at,
+        emailed_at: emailed_at.unwrap_or(created_at),
+        email_failed,
     }
 }
 

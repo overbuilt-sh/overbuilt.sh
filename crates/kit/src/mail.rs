@@ -182,6 +182,8 @@ impl Mailer {
     pub async fn send(&self, message: Message) -> Result<()> {
         match self {
             Self::Resend(resend) => resend.send(&message).await,
+            // Reserved for addresses that can't exist (RFC 2606), so failing can be tried out.
+            Self::Console if message.to.ends_with(".invalid") => bail!("{} can't be reached", message.to),
             Self::Console => {
                 tracing::info!(to = %message.to, subject = %message.subject, "email (not sent: no Resend key)\n{}", message.text);
                 outbox().lock().expect("outbox lock").push(message);

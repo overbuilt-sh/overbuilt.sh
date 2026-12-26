@@ -575,8 +575,22 @@
   height: 0.875rem;
 }
 
+.share-pending-icon[data-failed] {
+  border-color: var(--destructive);
+  color: var(--destructive-text);
+}
+
+.share-who .share-failed {
+  color: var(--destructive-text);
+  white-space: normal;
+}
+
 @media (max-width: 480px) {
   .share-invite-row {
     flex-direction: column;
+  }
+
+  .share-invite-row .ob-input {
+    flex: none;
   }
 }

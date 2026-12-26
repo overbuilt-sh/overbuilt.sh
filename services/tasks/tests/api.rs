@@ -359,6 +359,28 @@ async fn projects_are_shared_by_invitation() {
         400
     );
 
+    // It can be emailed again, though not right away.
+    let resend = |invitation: &Value| format!("/projects/{launch}/invitations/{}/resend", invitation["id"].as_str().unwrap());
+    assert_eq!(invitation["email_failed"], false);
+    assert_eq!(ada.status(Method::POST, &resend(&invitation), None).await, 400);
+    assert_eq!(eve.status(Method::POST, &resend(&invitation), None).await, 404);
+
+    // An email that doesn't go out is reported, the invitation stands, and trying again needn't wait.
+    let lost = ada
+        .post(
+            &format!("/projects/{launch}/invitations"),
+            json!({ "email": "sam@nowhere.invalid" }),
+        )
+        .await;
+    assert_eq!(lost["email_failed"], true);
+    let detail = ada.get(&format!("/projects/{launch}")).await;
+    let pending: Vec<_> = array(&detail, "invitations")
+        .iter()
+        .map(|invitation| invitation["email_failed"].as_bool().unwrap())
+        .collect();
+    assert_eq!(pending, [false, true]);
+    assert_eq!(ada.post(&resend(&lost), json!({})).await["email_failed"], true);
+
     // Only Bob can accept it.
     let invitation_id = invitation["id"].as_str().unwrap();
     assert_eq!(
@@ -1157,6 +1179,19 @@ async fn mcp_manages_workspaces_and_their_members() {
             .iter()
             .any(|mail| mail.subject.contains("invited you to “The Studio”"))
     );
+
+    // Resending works through a tool too, but not twice in a minute.
+    let lost = tool(
+        "invite_to_workspace",
+        json!({ "workspace_id": workspace_id, "email": "sam@nowhere.invalid" }),
+    )
+    .await;
+    let lost = array(&lost, "invitations")[1].clone();
+    assert_eq!(lost["email_failed"], true);
+    let lost = json!({ "workspace_id": workspace_id, "invitation_id": lost["id"] });
+    let detail = tool("resend_workspace_invitation", lost.clone()).await;
+    assert_eq!(array(&detail, "invitations")[1]["email_failed"], true);
+    tool("cancel_workspace_invitation", lost).await;
 
     // Cancelling withdraws it; inviting again and accepting makes Bob a member.
     tool(

@@ -199,7 +199,7 @@ fn initialize(params: &Value) -> Value {
             Everyone in a workspace can see and work in all of its projects, including ones added later, so putting a project in a workspace shares it with them. \
             A project shared with someone on its own shows at their top level. \
             When the user names a workspace, create projects there (create_project with workspace_id) and file existing ones with move_project; create_workspace makes a new one. \
-            get_workspace lists its members; its owner can invite_to_workspace by email, cancel_workspace_invitation and remove_workspace_member, rename_workspace and delete_workspace. \
+            get_workspace lists its members; its owner can invite_to_workspace by email, resend_workspace_invitation, cancel_workspace_invitation and remove_workspace_member, rename_workspace and delete_workspace. \
             A project's owner can delete_project, which deletes its tasks too; confirm deletions with the user first. \
             get_project lists a project's members, whose ids are what assignee_id takes; invite_to_project shares a single project. \
             Invitations the user received are in list_invitations (accept_invitation, decline_invitation); notifications in list_notifications; history in get_activity. \
@@ -576,6 +576,16 @@ impl Mcp {
                 // The detail shows the new invitation among the pending ones.
                 to_json(&workspace_detail_dto(app, actor, workspace).await?)
             }
+            "resend_workspace_invitation" => {
+                let WorkspaceInvitationArgs {
+                    workspace_id,
+                    invitation_id,
+                } = args(arguments)?;
+                let workspace = id(&workspace_id, WorkspaceId::parse, "workspace")?;
+                let invitation = id(&invitation_id, InvitationId::parse, "invitation")?;
+                app.projects.resend_workspace_invitation(actor, workspace, invitation).await?;
+                to_json(&workspace_detail_dto(app, actor, workspace).await?)
+            }
             "cancel_workspace_invitation" => {
                 let WorkspaceInvitationArgs {
                     workspace_id,
@@ -633,6 +643,13 @@ impl Mcp {
                 let project = id(&project_id, ProjectId::parse, "project")?;
                 app.projects.invite(actor, project, &email).await?;
                 // The detail shows the new invitation among the pending ones.
+                to_json(&project_detail_dto(app, actor, project).await?)
+            }
+            "resend_project_invitation" => {
+                let ProjectInvitationArgs { project_id, invitation_id } = args(arguments)?;
+                let project = id(&project_id, ProjectId::parse, "project")?;
+                let invitation = id(&invitation_id, InvitationId::parse, "invitation")?;
+                app.projects.resend_invitation(actor, project, invitation).await?;
                 to_json(&project_detail_dto(app, actor, project).await?)
             }
             "cancel_project_invitation" => {
@@ -970,6 +987,10 @@ fn tools() -> Value {
           "description": "Emails an invitation to join a workspace, giving access to every project in it once accepted. Only the workspace's owner can invite. Confirm the address with the user first.",
           "inputSchema": object(json!({ "workspace_id": id("workspace"), "email": { "type": "string", "format": "email", "maxLength": 254 } }), &["workspace_id", "email"]),
           "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true } },
+        { "name": "resend_workspace_invitation", "title": "Resend a workspace invitation",
+          "description": "Emails a pending invitation again (ids from get_workspace), at most once a minute. If email_failed is true on it, the last email didn't go out: check the address with the user.",
+          "inputSchema": object(json!({ "workspace_id": id("workspace"), "invitation_id": id("invitation") }), &["workspace_id", "invitation_id"]),
+          "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true } },
         { "name": "cancel_workspace_invitation", "title": "Cancel a workspace invitation", "description": "Withdraws a pending invitation (ids from get_workspace).",
           "inputSchema": object(json!({ "workspace_id": id("workspace"), "invitation_id": id("invitation") }), &["workspace_id", "invitation_id"]),
           "annotations": write },
@@ -989,6 +1010,10 @@ fn tools() -> Value {
         { "name": "invite_to_project", "title": "Invite someone to a project",
           "description": "Emails an invitation to work in one project. Confirm the address with the user first. To share several projects, prefer a workspace.",
           "inputSchema": object(json!({ "project_id": id("project"), "email": { "type": "string", "format": "email", "maxLength": 254 } }), &["project_id", "email"]),
+          "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true } },
+        { "name": "resend_project_invitation", "title": "Resend a project invitation",
+          "description": "Emails a pending invitation again (ids from get_project), at most once a minute. If email_failed is true on it, the last email didn't go out: check the address with the user.",
+          "inputSchema": object(json!({ "project_id": id("project"), "invitation_id": id("invitation") }), &["project_id", "invitation_id"]),
           "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true } },
         { "name": "cancel_project_invitation", "title": "Cancel a project invitation", "description": "Withdraws a pending invitation (ids from get_project).",
           "inputSchema": object(json!({ "project_id": id("project"), "invitation_id": id("invitation") }), &["project_id", "invitation_id"]),

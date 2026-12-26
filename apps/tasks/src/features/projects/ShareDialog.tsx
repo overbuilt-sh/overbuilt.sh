@@ -21,6 +21,7 @@ export function ShareDialog({ open, onOpenChange, project }: { open: boolean; on
       description="Members see every task in the project and can add, edit and comment."
       detail={detail}
       invite={(email) => projectsApi.invite({ id: project.id, email })}
+      resend={(invitationId) => projectsApi.resendInvitation({ id: project.id, invitationId })}
       cancel={(invitationId) => projectsApi.cancelInvitation({ id: project.id, invitationId })}
       remove={(userId) => projectsApi.removeMember({ id: project.id, userId })}
     />
@@ -40,6 +41,7 @@ export function WorkspaceShareDialog({ open, onOpenChange, workspace }: { open: 
       description="Members see every project in the workspace, including ones added later, and can work in them."
       detail={detail}
       invite={(email) => workspacesApi.inviteToWorkspace({ id: workspace.id, email })}
+      resend={(invitationId) => workspacesApi.resendWorkspaceInvitation({ id: workspace.id, invitationId })}
       cancel={(invitationId) => workspacesApi.cancelWorkspaceInvitation({ id: workspace.id, invitationId })}
       remove={(userId) => workspacesApi.removeWorkspaceMember({ id: workspace.id, userId })}
     />
@@ -54,6 +56,12 @@ interface ShareDetail {
   refetch: () => unknown;
 }
 
+/** An invitation that was just emailed, or that couldn't be. */
+interface Sent {
+  email?: string;
+  emailFailed?: boolean;
+}
+
 function ShareDialogView({
   open,
   onOpenChange,
@@ -63,6 +71,7 @@ function ShareDialogView({
   description,
   detail,
   invite,
+  resend,
   cancel,
   remove,
 }: {
@@ -73,24 +82,35 @@ function ShareDialogView({
   owner: boolean;
   description: string;
   detail: ShareDetail;
-  invite: (email: string) => Promise<unknown>;
+  invite: (email: string) => Promise<Sent>;
+  resend: (invitationId: string) => Promise<Sent>;
   cancel: (invitationId: string) => Promise<unknown>;
   remove: (userId: string) => Promise<unknown>;
 }) {
   const me = useUser();
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | undefined>();
+  const [resending, setResending] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
   const queryClient = useQueryClient();
 
   const inviteMutation = useTasksMutation((address: string) => invite(address), {
-    onSuccess: (_, address) => {
+    onSuccess: (sent, address) => {
       setEmail("");
-      toast.success("Invitation sent", `We emailed ${address}.`);
+      report(sent, address);
     },
     onError: (e) => setError(errorMessage(e)),
   });
+  const resendMutation = useTasksMutation((invitation: Invitation) => resend(invitation.id), {
+    onSuccess: (sent, invitation) => report(sent, invitation.email),
+    errorTitle: "Couldn't send it again",
+  });
   const cancelMutation = useTasksMutation((invitationId: string) => cancel(invitationId), { errorTitle: "Couldn't cancel the invitation" });
+
+  const report = (sent: Sent, address: string) => {
+    if (sent.emailFailed) toast.error("The email didn't go out", `${address} is still invited. Check the address, or tell them to sign in with it.`);
+    else toast.success("Invitation sent", `We emailed ${address}.`);
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -197,16 +217,35 @@ function ShareDialogView({
                 <ul className="share-list">
                   {invitations.map((inv) => (
                     <li key={inv.id} className="share-row">
-                      <span className="share-pending-icon">
+                      <span className="share-pending-icon" data-failed={inv.emailFailed || undefined}>
                         <MailIcon />
                       </span>
                       <div className="share-who">
                         <strong>{inv.email}</strong>
-                        <span>Invited {formatRelative(inv.createdAt)}</span>
+                        {inv.emailFailed ? (
+                          <span className="share-failed">The email didn't go out. Check the address.</span>
+                        ) : (
+                          <span>
+                            Invited {formatRelative(inv.createdAt)}
+                            {inv.emailedAt !== inv.createdAt ? ` · emailed again ${formatRelative(inv.emailedAt)}` : ""}
+                          </span>
+                        )}
                       </div>
-                      <Button variant="ghost" size="sm" onClick={() => cancelMutation.mutate(inv.id)} aria-label={`Cancel the invitation to ${inv.email}`}>
+                      <Button
+                        variant={inv.emailFailed ? "outline" : "ghost"}
+                        size="sm"
+                        onClick={() => {
+                          setResending(inv.id);
+                          void resendMutation.mutateAsync(inv).catch(() => undefined).finally(() => setResending(null));
+                        }}
+                        disabled={resending !== null}
+                        loading={resending === inv.id}
+                        aria-label={`Resend the invitation to ${inv.email}`}
+                      >
+                        Resend
+                      </Button>
+                      <Button variant="ghost" onClick={() => cancelMutation.mutate(inv.id)} size="icon-sm" title="Cancel" aria-label={`Cancel the invitation to ${inv.email}`}>
                         <XIcon />
-                        Cancel
                       </Button>
                     </li>
                   ))}
