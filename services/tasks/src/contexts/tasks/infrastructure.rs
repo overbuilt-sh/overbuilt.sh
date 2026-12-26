@@ -18,6 +18,19 @@ impl PgTasks {
     pub fn new(db: PgPool) -> Self {
         Self { db }
     }
+
+    /// The tasks in one column of the dependencies whose other column is `id`: open ones first.
+    async fn linked(&self, column: &'static str, other: &'static str, id: TaskId) -> anyhow::Result<Vec<TaskView>> {
+        let rows: Vec<ViewRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{} WHERE t.id IN (SELECT {column} FROM task_dependencies WHERE {other} = $1)
+             ORDER BY t.status IN {OPEN} DESC, t.position, t.created_at",
+            view_select()
+        )))
+        .bind(id.as_uuid())
+        .fetch_all(&self.db)
+        .await?;
+        rows.into_iter().map(ViewRow::into_view).collect()
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -100,6 +113,7 @@ struct ViewRow {
     subtask_count: i64,
     subtasks_done: i64,
     comment_count: i64,
+    open_blockers: Vec<Uuid>,
 }
 
 impl ViewRow {
@@ -109,6 +123,7 @@ impl ViewRow {
             subtask_count: self.subtask_count,
             subtasks_done: self.subtasks_done,
             comment_count: self.comment_count,
+            open_blockers: self.open_blockers.into_iter().map(TaskId::from_uuid).collect(),
         })
     }
 }
@@ -117,13 +132,15 @@ const COLUMNS: &str = "t.id, t.project_id, t.parent_id, t.title, t.notes, t.stat
     t.assignee_id, t.assigned_by, t.assigned_at, t.created_by, t.reminder_at, t.reminded_at, t.snoozed_until, t.completed_at, t.completed_by, \
     t.claim_id, t.claim_user_id, t.claim_agent, t.claim_minutes, t.claimed_at, t.claim_expires_at, t.position, t.created_at, t.updated_at";
 
-/// Tasks with their subtask and comment counts.
+/// Tasks with their subtask and comment counts, and what blocks them.
 fn view_select() -> String {
     format!(
         "SELECT {COLUMNS}, \
          (SELECT count(*) FROM tasks s WHERE s.parent_id = t.id) AS subtask_count, \
          (SELECT count(*) FROM tasks s WHERE s.parent_id = t.id AND s.status = 'done') AS subtasks_done, \
-         (SELECT count(*) FROM comments c WHERE c.task_id = t.id) AS comment_count \
+         (SELECT count(*) FROM comments c WHERE c.task_id = t.id) AS comment_count, \
+         ARRAY(SELECT b.id FROM task_dependencies d JOIN tasks b ON b.id = d.blocker_id \
+               WHERE d.task_id = t.id AND b.status IN {OPEN} ORDER BY b.position, b.created_at) AS open_blockers \
          FROM tasks t"
     )
 }
@@ -272,7 +289,8 @@ impl TaskStore for PgTasks {
             let claimed = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "UPDATE tasks SET claim_id = $2, claim_user_id = $3, claim_agent = $4, claim_minutes = $5, claimed_at = $6, claim_expires_at = $7,
                     claim_moved = status <> 'in_progress' OR claim_moved, status = 'in_progress', updated_at = $6
-                 WHERE id = $1 AND status IN {OPEN} AND (claim_id IS NULL OR claim_expires_at <= $6)"
+                 WHERE id = $1 AND status IN {OPEN} AND (claim_id IS NULL OR claim_expires_at <= $6)
+                   AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks b ON b.id = d.blocker_id WHERE d.task_id = $1 AND b.status IN {OPEN})"
             )))
             .bind(id.as_uuid())
             .bind(claim.id.as_uuid())
@@ -364,13 +382,72 @@ impl TaskStore for PgTasks {
         })
     }
 
+    fn blockers(&self, id: TaskId) -> BoxFuture<'_, anyhow::Result<Vec<TaskView>>> {
+        Box::pin(self.linked("blocker_id", "task_id", id))
+    }
+
+    fn blocking(&self, id: TaskId) -> BoxFuture<'_, anyhow::Result<Vec<TaskView>>> {
+        Box::pin(self.linked("task_id", "blocker_id", id))
+    }
+
+    fn set_blockers<'a>(&'a self, task: &'a Task, blockers: &'a [TaskId]) -> BoxFuture<'a, anyhow::Result<bool>> {
+        Box::pin(async move {
+            let blockers = ids(blockers, TaskId::as_uuid);
+            let mut tx = self.db.begin().await?;
+            // One change per project at a time: two at once could close a circle neither sees.
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+                .bind(task.project.as_uuid())
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM task_dependencies WHERE task_id = $1 AND blocker_id <> ALL($2)")
+                .bind(task.id.as_uuid())
+                .bind(&blockers)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "INSERT INTO task_dependencies (task_id, blocker_id)
+                 SELECT $1, id FROM tasks WHERE id = ANY($2) AND project_id = $3 ON CONFLICT DO NOTHING",
+            )
+            .bind(task.id.as_uuid())
+            .bind(&blockers)
+            .bind(task.project.as_uuid())
+            .execute(&mut *tx)
+            .await?;
+            let circle: bool = sqlx::query_scalar(
+                "WITH RECURSIVE upstream (id) AS (
+                     SELECT blocker_id FROM task_dependencies WHERE task_id = $1
+                     UNION SELECT d.blocker_id FROM task_dependencies d JOIN upstream u ON d.task_id = u.id)
+                 SELECT EXISTS (SELECT 1 FROM upstream WHERE id = $1)",
+            )
+            .bind(task.id.as_uuid())
+            .fetch_one(&mut *tx)
+            .await?;
+            if circle {
+                tx.rollback().await?;
+            } else {
+                tx.commit().await?;
+            }
+            Ok(!circle)
+        })
+    }
+
     fn move_subtasks(&self, parent: TaskId, project: ProjectId) -> BoxFuture<'_, anyhow::Result<()>> {
         Box::pin(async move {
+            let mut tx = self.db.begin().await?;
             sqlx::query("UPDATE tasks SET project_id = $2 WHERE parent_id = $1")
                 .bind(parent.as_uuid())
                 .bind(project.as_uuid())
-                .execute(&self.db)
+                .execute(&mut *tx)
                 .await?;
+            sqlx::query(
+                "DELETE FROM task_dependencies d USING tasks t, tasks b
+                 WHERE t.id = d.task_id AND b.id = d.blocker_id AND t.project_id <> b.project_id
+                   AND ($1 IN (t.id, t.parent_id) OR $1 IN (b.id, b.parent_id))",
+            )
+            .bind(parent.as_uuid())
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
             Ok(())
         })
     }

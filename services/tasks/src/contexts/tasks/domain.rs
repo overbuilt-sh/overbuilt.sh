@@ -110,6 +110,7 @@ impl Link {
 
 pub const MAX_TAGS: usize = 20;
 pub const MAX_LINKS: usize = 20;
+pub const MAX_BLOCKERS: usize = 20;
 
 /// Lower-case, trimmed, deduplicated tags of letters, digits, "-" and "_".
 pub fn tags(raw: &[String]) -> Result<Vec<String>> {

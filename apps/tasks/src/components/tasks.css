@@ -248,6 +248,13 @@ a.tk-project-label:hover {
   color: var(--info-text);
 }
 
+.tk-blocked {
+  gap: 0.25rem;
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+
+.tk-blocked svg,
 .tk-claim svg {
   width: 0.75rem;
   height: 0.75rem;
@@ -1363,6 +1370,30 @@ a.tk-tag:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--subtle);
+}
+
+.tk-picker {
+  list-style: none;
+  padding: 0;
+  display: grid;
+}
+
+.tk-picker button {
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.tk-picker button:hover {
+  background: var(--accent);
+}
+
+.tk-picker button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 .tk-tab-panel {

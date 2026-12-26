@@ -29,7 +29,7 @@ use crate::contexts::projects::{
     workspace_detail_dto, workspace_dto, workspace_invitation_dtos,
 };
 use crate::contexts::tasks::application::{Link, TaskChanges};
-use crate::contexts::tasks::{ListFilters, claim, list, new_task, task_dtos, task_id};
+use crate::contexts::tasks::{ListFilters, claim, list, new_task, task_dtos, task_id, task_ids};
 use crate::contexts::uploads::upload_json;
 use crate::http::{claim_id as parse_claim_id, id, parse_date, parse_timestamp};
 use crate::kernel::{Actor, CommentId, Error, InvitationId, NotificationId, ProjectId, UserId, WorkspaceId};
@@ -209,6 +209,8 @@ fn initialize(params: &Value) -> Value {
             A claim runs out after 15 minutes without use; for slower work ask for up to 360 minutes, or for until_done when you can't tell how long it will take. \
             complete_task ends a claim, and so does release_task if you stop without finishing: never leave an until_done claim behind, as it doesn't run out by itself. \
             A task's claim says which app has it and until when; leave those alone. Just adding, organizing or editing tasks for the user needs no claim. \
+            \n\nWhen a task can't start until others are done, say so with blocked_by, on create_task or update_task; do this when you break work into tasks that build on each other. \
+            A task with open_blockers can't be claimed yet: work on one of those or on something else. Completing the last one frees it. \
             \n\nTasks without a project go to the user's inbox. Notes and comments are GitHub-flavored Markdown; to include an image or attach any other file, upload_file it and put the Markdown it returns in them. Statuses: todo, in_progress, waiting, done, cancelled. \
             Priorities: none, low, medium, high, urgent. Dates are YYYY-MM-DD; times are RFC 3339 in UTC.",
     })
@@ -466,6 +468,8 @@ struct CreateTaskArgs {
     links: Vec<LinkArgs>,
     assignee_id: Option<String>,
     reminder_at: Option<String>,
+    #[serde(default)]
+    blocked_by: Vec<String>,
 }
 
 /// `Some(None)` when the field is present and null, to clear it.
@@ -493,6 +497,7 @@ struct UpdateTaskArgs {
     project_id: Option<String>,
     tags: Option<Vec<String>>,
     links: Option<Vec<LinkArgs>>,
+    blocked_by: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -789,6 +794,8 @@ impl Mcp {
                 let mut result = json!({
                     "task": to_json(&task_dtos(app, std::slice::from_ref(&detail.view)).await?.remove(0)),
                     "subtasks": to_json(&task_dtos(app, &detail.subtasks).await?),
+                    "blocked_by": to_json(&task_dtos(app, &detail.blocked_by).await?),
+                    "blocks": to_json(&task_dtos(app, &detail.blocks).await?),
                     "project": { "id": detail.project.project.id.to_string(), "name": detail.project.project.name },
                 });
                 // Comments, if the token may read them.
@@ -805,7 +812,7 @@ impl Mcp {
             }
             "create_task" => {
                 let a: CreateTaskArgs = args(arguments)?;
-                let new = new_task(
+                let mut new = new_task(
                     a.project_id,
                     a.parent_id,
                     a.title,
@@ -818,6 +825,7 @@ impl Mcp {
                     a.assignee_id,
                     a.reminder_at,
                 )?;
+                new.blocked_by = task_ids(&a.blocked_by)?;
                 let view = app.tasks.create(actor, new).await?;
                 to_json(&task_dtos(app, &[view]).await?.remove(0))
             }
@@ -859,6 +867,9 @@ impl Mcp {
                 }
                 if let Some(new_links) = a.links {
                     app.tasks.set_links(actor, id_, links(new_links)?).await?;
+                }
+                if let Some(blockers) = a.blocked_by {
+                    app.tasks.set_blockers(actor, id_, &task_ids(&blockers)?).await?;
                 }
                 let view = app.tasks.update(actor, id_, changes).await?;
                 to_json(&task_dtos(app, &[view]).await?.remove(0))
@@ -941,6 +952,8 @@ fn tools() -> Value {
         "type": "array", "maxItems": 20,
         "items": { "type": "object", "properties": { "url": { "type": "string" }, "title": { "type": "string" } }, "required": ["url"] },
     });
+    let blocked_by = json!({ "type": "array", "items": { "type": "string" }, "maxItems": 20,
+        "description": "Ids of tasks in the same project that must be done before this one can start." });
     let claim_id =
         json!({ "type": "string", "description": "Your claim on the task, from claim_task. Needed while you hold one; also renews it." });
     let read = json!({ "readOnlyHint": true, "openWorldHint": false });
@@ -1051,7 +1064,7 @@ fn tools() -> Value {
               "query": { "type": "string", "description": "Words to find in titles and notes." },
               "due_before": date("Due on or before this date."), "limit": { "type": "integer", "minimum": 1, "maximum": 500 },
           }), &[]), "annotations": read },
-        { "name": "get_task", "title": "Get a task", "description": "A task with its subtasks, project and comments.",
+        { "name": "get_task", "title": "Get a task", "description": "A task with its subtasks, project, comments, the tasks it's blocked_by and those it blocks.",
           "inputSchema": object(json!({ "task_id": id("task") }), &["task_id"]), "annotations": read },
         { "name": "create_task", "title": "Create a task", "description": "Creates a task, in the user's inbox unless a project or parent task is given.",
           "inputSchema": object(json!({
@@ -1060,18 +1073,18 @@ fn tools() -> Value {
               "notes": markdown(20000), "status": status, "priority": priority,
               "due_date": date("When it's due."), "tags": tags, "links": links,
               "assignee_id": { "type": "string", "description": "A member of the project." },
-              "reminder_at": time("When to remind the task's owner."),
+              "reminder_at": time("When to remind the task's owner."), "blocked_by": blocked_by,
           }), &["title"]), "annotations": write },
         { "name": "update_task", "title": "Update a task",
-          "description": "Changes a task. Fields left out stay; null clears due_date, assignee_id, reminder_at or snoozed_until. tags and links replace the lists.",
+          "description": "Changes a task. Fields left out stay; null clears due_date, assignee_id, reminder_at or snoozed_until. tags, links and blocked_by replace the lists.",
           "inputSchema": object(json!({
               "task_id": id("task"), "claim_id": claim_id, "title": { "type": "string" }, "notes": markdown(20000), "status": status, "priority": priority,
               "due_date": nullable(date("When it's due.")), "assignee_id": nullable(json!({ "type": "string" })),
               "reminder_at": nullable(time("When to remind.")), "snoozed_until": nullable(time("Hide it from attention until then.")),
-              "project_id": id("project to move it to"), "tags": tags, "links": links,
+              "project_id": id("project to move it to"), "tags": tags, "links": links, "blocked_by": blocked_by,
           }), &["task_id"]), "annotations": write },
         { "name": "claim_task", "title": "Claim a task",
-          "description": "Call this before you start working on a task: it moves the task to in_progress and keeps other assistants from changing it until the claim runs out. Only one claim can win; if someone else has the task you're told who and until when, so pick another. Returns a claim_id to pass to later calls on the task. With a claim_id you already hold, extends that claim instead.",
+          "description": "Call this before you start working on a task: it moves the task to in_progress and keeps other assistants from changing it until the claim runs out. Only one claim can win; if someone else has the task you're told who and until when, so pick another. A task with open_blockers can't be claimed until they're done. Returns a claim_id to pass to later calls on the task. With a claim_id you already hold, extends that claim instead.",
           "inputSchema": object(json!({
               "task_id": id("task"),
               "minutes": { "type": "integer", "minimum": 1, "maximum": 360, "description": "How long the claim lasts without being used. 15 unless you say otherwise; ask for more before slow work such as a long build." },

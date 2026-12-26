@@ -8,7 +8,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use futures_util::future::BoxFuture;
 
 pub use super::domain::{Claim, Length, Link, Priority, Status, Task};
-use super::domain::{notes, tags, title};
+use super::domain::{MAX_BLOCKERS, notes, tags, title};
 use crate::contexts::feed::application::{Activity, Feed, Notification, NotificationKind};
 use crate::contexts::people::application::{People, Step};
 use crate::contexts::projects::application::{ProjectView, Projects};
@@ -21,6 +21,8 @@ pub struct TaskView {
     pub subtask_count: i64,
     pub subtasks_done: i64,
     pub comment_count: i64,
+    /// The tasks it's blocked by that are still open.
+    pub open_blockers: Vec<TaskId>,
 }
 
 /// Which tasks to list. `projects` is already limited to what the actor may see.
@@ -67,7 +69,7 @@ pub trait TaskStore: Send + Sync {
     /// Deletes it, unless a claim on it or on a subtask keeps `holder` out (false).
     fn delete(&self, id: TaskId, holder: Holder, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>>;
     /// Gives an open task this claim and moves it to in progress, unless another
-    /// claim is live (false). One atomic step, so only one of two can win.
+    /// claim is live or an open task blocks it (false). One atomic step, so only one of two can win.
     fn claim<'a>(&'a self, id: TaskId, claim: &'a Claim) -> BoxFuture<'a, anyhow::Result<bool>>;
     /// Restarts a claim's clock, changing how long it lasts if `length` says so,
     /// or else never shortening it. False if the task no longer has that claim.
@@ -76,6 +78,14 @@ pub trait TaskStore: Send + Sync {
     /// it is what started it. False if there was none.
     fn release(&self, id: TaskId, claim: Option<ClaimId>, now: DateTime<Utc>) -> BoxFuture<'_, anyhow::Result<bool>>;
     fn list<'a>(&'a self, query: &'a TaskQuery) -> BoxFuture<'a, anyhow::Result<Vec<TaskView>>>;
+    /// Every task this one is blocked by, open or closed.
+    fn blockers(&self, id: TaskId) -> BoxFuture<'_, anyhow::Result<Vec<TaskView>>>;
+    /// The tasks this one blocks.
+    fn blocking(&self, id: TaskId) -> BoxFuture<'_, anyhow::Result<Vec<TaskView>>>;
+    /// Replaces what the task is blocked by. False, changing nothing, if that
+    /// would leave tasks blocking each other in a circle.
+    fn set_blockers<'a>(&'a self, task: &'a Task, blockers: &'a [TaskId]) -> BoxFuture<'a, anyhow::Result<bool>>;
+    /// Takes a moved task's subtasks along, and drops dependencies on tasks left behind.
     fn move_subtasks(&self, parent: TaskId, project: ProjectId) -> BoxFuture<'_, anyhow::Result<()>>;
     fn next_position(&self, project: ProjectId, parent: Option<TaskId>) -> BoxFuture<'_, anyhow::Result<f64>>;
     fn open_counts<'a>(&'a self, projects: &'a [ProjectId]) -> BoxFuture<'a, anyhow::Result<HashMap<ProjectId, i64>>>;
@@ -102,6 +112,7 @@ pub struct NewTask {
     pub links: Vec<Link>,
     pub assignee: Option<UserId>,
     pub reminder_at: Option<DateTime<Utc>>,
+    pub blocked_by: Vec<TaskId>,
 }
 
 /// Changes to a task: `None` leaves a field; `Some(None)` clears an optional one.
@@ -122,6 +133,8 @@ pub struct TaskChanges {
 pub struct TaskDetail {
     pub view: TaskView,
     pub subtasks: Vec<TaskView>,
+    pub blocked_by: Vec<TaskView>,
+    pub blocks: Vec<TaskView>,
     pub project: ProjectView,
 }
 
@@ -235,7 +248,13 @@ impl Tasks {
             self.check_member(project, assignee).await?;
             task.assign(Some(assignee), actor.user, now);
         }
+        // Checked first, so a bad one doesn't leave a task behind. Nothing waits
+        // on a new task yet, so it can't close a circle.
+        let blockers = self.check_blockers(&task, &new.blocked_by).await?;
         self.store.insert(&task).await?;
+        if !blockers.is_empty() {
+            self.store.set_blockers(&task, &blockers).await?;
+        }
         self.people.reached(actor, Step::Added).await?;
         let what = if parent.is_some() { "added the subtask" } else { "created" };
         self.feed
@@ -251,12 +270,7 @@ impl Tasks {
         if task.assignee.is_some() {
             self.notify_assigned(actor, &task, &project_record.name, now).await?;
         }
-        Ok(TaskView {
-            task,
-            subtask_count: 0,
-            subtasks_done: 0,
-            comment_count: 0,
-        })
+        self.view(task.id).await
     }
 
     pub async fn detail(&self, actor: &Actor, id: TaskId) -> Result<TaskDetail> {
@@ -275,7 +289,13 @@ impl Tasks {
             .await?;
         let (project, role) = self.projects.access(actor, task.project, Permission::TasksRead).await?;
         let project = self.projects.view(actor.user, project, role).await?;
-        Ok(TaskDetail { view, subtasks, project })
+        Ok(TaskDetail {
+            view,
+            subtasks,
+            blocked_by: self.store.blockers(id).await?,
+            blocks: self.store.blocking(id).await?,
+            project,
+        })
     }
 
     pub async fn view(&self, id: TaskId) -> Result<TaskView> {
@@ -414,6 +434,64 @@ impl Tasks {
         self.view(id).await
     }
 
+    /// Replaces the tasks that must be closed before this one can start.
+    pub async fn set_blockers(&self, actor: &Actor, id: TaskId, blockers: &[TaskId]) -> Result<TaskView> {
+        let mut task = self.access(actor, id, Permission::TasksEdit).await?;
+        let blockers = self.check_blockers(&task, blockers).await?;
+        let was = self.store.blockers(id).await?;
+        let now = Utc::now();
+        task.updated_at = now;
+        // Also makes sure no claim keeps the actor out.
+        self.save(actor, &task).await?;
+        if !self.store.set_blockers(&task, &blockers).await? {
+            return Err(invalid("those tasks would block each other in a circle, so none could start"));
+        }
+        let mut log = Vec::new();
+        for view in &was {
+            if !blockers.contains(&view.task.id) {
+                log.push(format!("“{}” is no longer blocked by “{}”", task.title, view.task.title));
+            }
+        }
+        for view in self.store.blockers(id).await? {
+            if !was.iter().any(|old| old.task.id == view.task.id) {
+                log.push(format!("“{}” is blocked by “{}”", task.title, view.task.title));
+            }
+        }
+        for summary in log {
+            let summary = format!("noted that {summary}");
+            self.feed
+                .record(Activity::new(task.project, Some(id), actor.user, "task.blockers", summary, now))
+                .await?;
+        }
+        self.view(id).await
+    }
+
+    /// The blockers without repeats, if `task` can have them.
+    async fn check_blockers(&self, task: &Task, blockers: &[TaskId]) -> Result<Vec<TaskId>> {
+        let mut checked: Vec<TaskId> = Vec::new();
+        for id in blockers {
+            if checked.contains(id) {
+                continue;
+            }
+            if *id == task.id {
+                return Err(invalid("a task can't block itself"));
+            }
+            // Says the same for a task that's elsewhere as for one that doesn't exist.
+            let blocker = self.store.task(*id).await?.filter(|blocker| blocker.project == task.project);
+            let Some(blocker) = blocker else {
+                return Err(invalid("a task can only be blocked by tasks in its own project"));
+            };
+            if task.parent == Some(blocker.id) || blocker.parent == Some(task.id) {
+                return Err(invalid("a task and its own subtask can't block each other"));
+            }
+            checked.push(*id);
+        }
+        if checked.len() > MAX_BLOCKERS {
+            return Err(invalid(format!("a task is blocked by at most {MAX_BLOCKERS} others")));
+        }
+        Ok(checked)
+    }
+
     pub async fn delete(&self, actor: &Actor, id: TaskId) -> Result<()> {
         let task = self.access(actor, id, Permission::TasksEdit).await?;
         if !self.store.delete(id, Holder::of(actor), Utc::now()).await? {
@@ -455,6 +533,21 @@ impl Tasks {
         }
         let claim = Claim::new(actor.user, agent, length.unwrap_or(Length::DEFAULT), now);
         if !self.store.claim(id, &claim).await? {
+            let open: Vec<String> = self
+                .store
+                .blockers(id)
+                .await?
+                .into_iter()
+                .filter(|view| view.task.status.is_open())
+                .map(|view| format!("“{}” ({})", view.task.title, view.task.id))
+                .collect();
+            if !open.is_empty() && task.live_claim(now).is_none() {
+                return Err(Error::Conflict(format!(
+                    "this task is blocked until these are done: {}. Work on one of those or on something else. \
+                     If the user says it needn't wait, take them out of its blocked_by first.",
+                    open.join(", ")
+                )));
+            }
             return Err(self.refused(actor, id).await);
         }
         self.people.reached(actor, Step::Claimed(id)).await?;

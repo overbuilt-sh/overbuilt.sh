@@ -92,6 +92,8 @@ export interface Task {
   subtaskCount: number;
   subtasksDone: number;
   commentCount: number;
+  /** Ids of the unfinished tasks it's blocked by. */
+  openBlockers: string[];
   position: number;
   createdAt: string;
   updatedAt: string;
@@ -173,6 +175,10 @@ export interface ProjectDetail {
 export interface TaskDetail {
   task: Task;
   subtasks: Task[];
+  /** Every task it's blocked by, finished ones last. */
+  blockedBy: Task[];
+  /** The tasks it blocks. */
+  blocks: Task[];
   project: Project;
 }
 
@@ -259,6 +265,7 @@ export function task(t: api.Task): Task {
     subtaskCount: t.subtaskCount ?? 0,
     subtasksDone: t.subtasksDone ?? 0,
     commentCount: t.commentCount ?? 0,
+    openBlockers: t.openBlockers ?? [],
     position: t.position ?? 0,
     createdAt: t.createdAt ?? "",
     updatedAt: t.updatedAt ?? "",
@@ -355,7 +362,7 @@ export function projectDetail(d: api.ProjectDetail): ProjectDetail {
 }
 
 export function taskDetail(d: api.TaskDetail): TaskDetail {
-  return { task: task(d.task ?? ({} as api.Task)), subtasks: (d.subtasks ?? []).map(task), project: project(d.project ?? {}) };
+  return { task: task(d.task ?? ({} as api.Task)), subtasks: (d.subtasks ?? []).map(task), blockedBy: (d.blockedBy ?? []).map(task), blocks: (d.blocks ?? []).map(task), project: project(d.project ?? {}) };
 }
 
 export function comment(c: api.Comment): Comment {

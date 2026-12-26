@@ -399,6 +399,9 @@ model Task {
   subtasks_done: int32;
   comment_count: int32;
 
+  /** Ids of the unfinished tasks it's blocked by. Apps can't claim it until there are none. */
+  open_blockers: string[];
+
   /** Order within the project: lower first. */
   position: float64;
 
@@ -413,6 +416,13 @@ model TaskList {
 model TaskDetail {
   task: Task;
   subtasks: Task[];
+
+  /** Every task it's blocked by, finished ones last. */
+  blocked_by: Task[];
+
+  /** The tasks it blocks. */
+  blocks: Task[];
+
   project: Project;
 }
 
@@ -524,6 +534,13 @@ model SetLinks {
   @maxItems(20) links: Link[];
 }
 
+model SetBlockers {
+  @path id: string;
+
+  /** Replaces the tasks that must be done (or cancelled) before this one can start. All in its project, and never in a circle. */
+  @maxItems(20) task_ids: string[];
+}
+
 model Tag {
   name: string;
   open_count: int32;
@@ -542,6 +559,9 @@ interface Tasks {
 
   @put @route("/tasks/{id}/tags") setTags(...SetTags): Task | Failures;
   @put @route("/tasks/{id}/links") setLinks(...SetLinks): Task | Failures;
+  @put @route("/tasks/{id}/blocked-by") setBlockers(...SetBlockers):
+    | Task
+    | Failures;
 
   /** Claims the task for the calling app and moves it to in_progress; the first claim wins. With `Overbuilt-Claim`, extends that claim. */
   @post @route("/tasks/{id}/claim") claimTask(...ClaimTask):
